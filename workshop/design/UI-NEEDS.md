@@ -1,5 +1,7 @@
 # What Lyra's UI needs
 
+> **Closed 2026-11-28.** Everything still open here moved to [docs/ROADMAP.md](../../docs/ROADMAP.md) (UI: pass two and the areas). The settled spec is [catalog-next.html](catalog-next.html). Kept as the record of how the port went.
+
 For Rhodexa. Written 2026-11-24, with every feature paused until the UI is
 consistent again. It lists what to standardise or build, and the design
 questions only you can answer. Each has my suggestion. The inventory of

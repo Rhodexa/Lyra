@@ -1,66 +1,162 @@
 # Roadmap
 
-Every milestone ends with something you can *play*. Nothing on a later line gets
-built before the line it depends on.
+The one plan. What's next is grouped by **area**, one area per working
+session; within an area, top to bottom is the order. Friction and wishes
+arrive in [workshop/JOURNAL.md](../workshop/JOURNAL.md) first and land here
+when they're planned. Everything built so far is at the end.
 
-## M1: First beat ✓
-- [x] Workspace, plugin interface, real-time engine with FIFOs
-- [x] Synth drums: kick, snare, clap, hi-hat (with choke groups)
-- [x] Channel rack: paint/erase steps, velocity and pitch on the wheel, mute/solo, vol/pan
-- [x] Transport: play/stop, tempo, swing, position, beat lights, master meter
-- [x] Typing keyboard as a piano, undo/redo
-- [x] First build, plus fixing measured audio underruns (512-frame default, live underrun monitor)
-- [ ] Tune the drum sounds by ear
+(2026-11-28: the hand-offs and intermediate notes that had their own plans,
+the UI port's status, UI-NEEDS' "pass two", the piano-roll spec's next
+steps, Octavia's integration leftovers, were folded in here.)
 
-## M2: Patterns & melody
-- [x] Lyra Synth: poly, unison ×7, sub, SVF filter + envelope, ADSR, 7 presets
-- [x] Engine tracks held notes, so notes never hang when edited mid-play
-- [x] Piano roll: FL-style mouse, chord stamp in key, scale highlight, velocity lane, ghosts
-- [x] Instrument editor generated from plugin params (+ envelope view)
-- [x] Multiple patterns (new / clone / switch)
-- [x] Playlist arrangement + song mode (PAT/SONG, `L`, F5); clips repeat their pattern
-- [ ] Organ waveform for M1-style organ bass
-- [ ] Piano roll uses the shared `timeline` module (overview + ruler) like the playlist
-- [x] Piano roll: velocity lines, taller lane, un-double, interval tags, step input (see `docs/specs/piano-roll.md` for what's next: links, curves, drum lanes)
+---
 
-## M3: Keep it, mix it
-- [x] Save / open projects (`.lyra`, readable JSON, versioned), backup every 30 s + on quit, reopen the last project
-- [x] Mixer (F9): master + 16 inserts, channel routing, 8 effect slots per track, meters
-- [x] Built-in FX: EQ, Filter, Compressor, Delay (tempo-synced, ping-pong), Reverb, Pump (beat-synced ducking), Limiter (look-ahead brickwall), Chorus, Drive (soft / hard / fold / bit-crush)
-- [x] WAV export (the same bridge and engine, offline): project menu → Export WAV / Export stems (Ctrl+E / Ctrl+Shift+E), and `lyra --render song.lyra [out.wav] [--stems dir]`
-- [x] Export data (project menu, or `lyra --export-data song.lyra [folder]`): a "<song> data" folder with a MIDI file, `song.md` (sounds, mixer, arrangement, automations, the notes sounding each half bar, every pattern's notes), `mix.md` and `levels.csv` (level, width and band balance per stem per bar), `spectrogram.png`. Plain files to read or hand to someone else
-- [ ] Sends / sidechain from a real kick
-- [x] Fluttersine (FM synth, id `lyra.fluttersine`; port of the original: 6 operators, 6×6 matrix, filters, LFO, 18 presets) with a tabbed editor
-- [x] Chrysalis (wavetable synth, id `lyra.chrysalis`): 2 table oscillators (9 built-in tables + WAV import, morphing position, 7 warps, unison ×16), sub, noise, per-voice drive, 2 filters (SVF / formant / comb), 4 envelopes with curves, 4 drawn LFOs, a 16-slot matrix with "via", 4 macros, 7 presets, a hand-made editor; demo songs `examples/chrysalis.rs` and `examples/glitchhop.rs` ("Wingbeat": velocity sets the talking bass's wobble speed)
-- [x] Fluttersine, beyond the port: tempo-synced LFOs (locked to the song while it plays), a second LFO, two mod envelopes, six mod slots (source → pitch, cutoff, volume, FM depth, or any operator's level / FM in / pitch / warp); the MOD page. Stereo (a PAN per operator, supersaw Width), and velocity sets loudness
-- [ ] Library folder for samples/plugins + "collect into project" (with M4)
-- Mixer inserts with effect slots; per-channel meters
-- Built-in FX: EQ, compressor, delay, reverb, filter, sidechain pump
-- Save/load projects; render to WAV (the same engine running offline)
+## The plan
 
-## M4: Audio (current)
-- [x] Sampler instrument (one-shot / hold, root key, tune, attack/release, start), WAV + FLAC
-- [x] Starter Kit: 65 CC0 one-shots (from Sonic Pi via Freesound, credits per file)
-- [x] Browser: sample library (kit + your folder), click to hear, double-click / drag onto the plugin rack
-- [x] Audio clips in the arrangement: drop a sample on a track; shared like patterns (Ctrl+U makes a copy unique); trim each copy's ends; fades with curves (on the clip or in the audio-clip editor), gain, trim; each track picks the insert its audio plays into
-- [x] Lyra's logo as its window and desktop icon (`lyra --install-desktop`)
-- [x] The browser in tabs (Files, Instruments, Effects): search every folder by name, add any folder (your animation project's voice folder), each file's length
-- [x] Audio stored with the project: sounds in the song's folder or the one above saved relative to the song; Collect copies the rest into `audio/`, then the destructive editor and recording below
-- [x] MIDI: export selected notes / a span of bars / a pattern / a loop of the song; import a file (each part an instrument and pattern), or drop one on the piano roll or a track; loop regions (Shift+drag a ruler); the context bar and F3
-- [x] The Recorder: a scratch tape (record / pause / clear, wait for sound with pre-roll, input device), send to the arranger or append to the open clip as a new version; recordings land in the song's `audio/`
-- [x] Play the tape and the open clip on their own, through a mixer insert (with its effects); sent takes play there too
-- [ ] Hear the input live through that insert while recording
-- More waveform editing: split at the playhead, normalize, reverse; clips that follow tempo changes
-- The audio-clip editor as a small *destructive* recording editor (Rhodexa's idea; non-destructive editing is the arrangement's job): New, Save, Record (always appends to the end of the audio), select a range, then Silence it (clears the samples) or Collapse it (closes the gap: everything after moves up, so cutting from the start shifts the rest to the beginning); Invert selection. A few tools, on the sample data itself
-- Sample browser: drag files in from the file manager (needs window drag-and-drop on Wayland)
+### Audio for pictures: Lyra's original job
 
-## M5: Plugins & automation
-- CLAP hosting with plugin windows (third-party synths/FX)
-- [x] Automation clips: shared curves, several links each with its own range, chase and hold; the automation editor; right-click a control → Automate
-- Docs for writing Lyra/CLAP plugins
+Editing dialogue and sound effects for an animation, end to end.
 
-## Later
-- Pipsqueak, the chip synth (id `lyra.pipsqueak`; shelved, Fluttersine and Chrysalis cover chip sounds for now): tracker-style macros (volume / arp / pitch / duty), LFSR noise, chord-arp mode. Spec: [specs/chip-synth.md](specs/chip-synth.md)
-- VST3 / LV2, MIDI hardware input, JACK
-- Video / image-sequence lane synced to the timeline (for animation timing)
+- [ ] **The audio-clip editor, standardised**: it was the editor that started
+      the UI cleanup and still isn't on the catalog's widgets and layout.
+      The Recorder tab with it.
+- [ ] **A project's own sounds without the global library**: a song's voice
+      lines should be reachable from the browser without first adding them to
+      the global library (the first friction from testing dialogue).
+- [ ] **Recorder: system audio** (what the computer plays: a video, a call),
+      which matters more than the microphone. Then hearing the input live
+      through the chosen insert while recording.
+- [ ] **Video reference**: a very simple player, in phase with the
+      arrangement, in its own area (a viewer, not an editor). Video or an
+      image sequence, its sound optional. Only for watching while placing
+      sound: no editing, and no exporting video, ever.
+- [ ] **Sends**: one reverb for a whole scene, so every line sits in the same room.
+- [ ] **The destructive editor** (Rhodexa's idea; the arrangement stays
+      non-destructive): select a range, then Silence it (clears the samples) or
+      Collapse it (closes the gap); Invert selection; Normalize. Every edit is a
+      new version of the file, so undo goes back.
+- [ ] More waveform editing: split at the playhead, reverse; clips that follow tempo changes.
+- [ ] Drag sound files in from the file manager (needs window drag-and-drop on Wayland).
+- Idea, to decide: a ruler in frames or timecode for work against picture.
+
+### Trust: things a newcomer hits first
+
+- [ ] ! Opening or saving freezes the window (the file dialog runs on the UI
+      thread, so the desktop thinks Lyra hung).
+- [ ] An audio page: output device, buffer size, a test tone (today only the
+      system default and `LYRA_BUFFER`).
+- [ ] Dialogs always open in `~/Music`.
+- [ ] A pattern that isn't on the timeline, or a clip that doesn't start at the
+      pattern's tick 0, shows its playhead from the pattern's start.
+- [ ] Delete many patterns at once.
+- [ ] The Starter Kit's path is fixed at build time: a packaged binary would lose it.
+
+### UI: pass two and the areas
+
+The widgets are ported (spec: `workshop/design/catalog-next.html`). Next,
+views built from them:
+
+- [ ] Reaching both areas and their editors easily, now that the toolbar only opens panels.
+- [ ] Transport: play, stop, record, loop, and how they sit together.
+- [ ] The BPM control (tap tempo? time signature?).
+- [ ] Master volume with its meter.
+- [ ] Oscilloscope / spectrum analyser.
+- [ ] The light picker (channels have no colour picking yet).
+- [ ] The playhead in Lyra's eye colours, its head twice as wide.
+- [ ] The instrument window's top bar in the plate language; rename "Lyra FM" to Fluttersine (one word in `lyra-dsp`).
+- Deferred, not rejected: rounded docked panels (content must stay off the corners);
+  the colour chip beside the LED doubling the track's colour.
+
+### Piano roll
+
+Spec: [specs/piano-roll.md](specs/piano-roll.md).
+
+- [ ] Channel curves in the bottom lane (mod wheel, expression, pitch bend), under tabs with VEL.
+- [ ] Per-note curves (note expressions, after the channel curves).
+- [ ] Drum lanes: a second view, one row per drum channel.
+- Smaller ideas: harmony shadow; context-bar actions (legato, chop, glue,
+  strum, humanize, flip, fit to key, arpeggiate); a Paint tool; recording from
+  the typing keyboard or MIDI with raw timing.
+
+### Engine and plugins
+
+- [ ] MIDI keyboard input (hardware).
+- [ ] Mod wheel, pitch bend and sustain reach the synths (Fluttersine has them unwired).
+- [ ] Editors can see the transport (`Host::playing()`, `Host::position()`): Octavia's LOG could print song time.
+- [ ] Saving your own presets from a hand-made editor (the generic preset menu is hidden for them).
+- [ ] CLAP hosting with plugin windows (third-party synths and effects), then latency compensation.
+- [ ] Tempo automation; time signatures other than 4/4.
+- [ ] Stem export as fast as one render (today every stem runs every instrument).
+- [ ] Docs for writing Lyra/CLAP plugins.
+
+### Sound
+
+- [ ] Tune the drum sounds by ear.
+- [ ] Chrysalis's vowels in mouth order (U–O–A–E–I), presets remapped.
+- [ ] An organ waveform for organ basses.
+- Octavia's own sound work lives in her journal: `plugins/octavia/workshop/JOURNAL.md`.
+
+### Sharing
+
+When Lyra is ready to show (no date): screenshots and a song of Rhodexa's in
+the README, a first-run song, the manual brought up to date (it stops at
+2026-11-18), a `v0.1.0` tag.
+
+### Later
+
+- Pipsqueak, the chip synth (`lyra.pipsqueak`, shelved: Fluttersine and
+  Chrysalis cover chip sounds). Spec: [specs/chip-synth.md](specs/chip-synth.md)
+- VST3 / LV2, JACK
 - Theme packs from hand-made assets
+
+Known limits that aren't planned yet are in [workshop/NOTES.md](../workshop/NOTES.md).
+
+---
+
+## Built so far
+
+### M1: First beat
+Workspace, plugin interface, real-time engine with FIFOs · synth drums (kick,
+snare, clap, hi-hat, choke groups) · channel rack · transport (play/stop,
+tempo, swing, position, beat lights, master meter) · typing keyboard as a
+piano, undo/redo · measured audio underruns fixed (512-frame default, live
+underrun monitor).
+
+### M2: Patterns and melody
+Lyra Synth (poly, unison ×7, sub, SVF filter + envelope, ADSR, presets) ·
+held notes tracked by the engine, so notes never hang · piano roll (FL-style
+mouse, chord stamp in key, scale highlight, velocity lane, ghosts; step input
+and typing like a tracker; glides as a note's own bend, sent as CLAP-style
+note expressions) · generated instrument editors · patterns (new / clone /
+switch) · arrangement and song mode, on the shared timeline.
+
+### M3: Keep it, mix it
+Projects (`.lyra`, readable JSON, backup every 30 s and on quit, reopen the
+last one) · mixer (master + 16 inserts, routing, 8 effect slots, meters) ·
+built-in effects (EQ, filter, compressor, delay, reverb, pump, limiter,
+chorus, drive) · WAV and stem export, `lyra --render` · Export data (MIDI,
+song sheet, mix measurements, spectrogram) · Fluttersine (6-operator FM,
+tabbed editor, LFOs, mod envelopes, mod slots, stereo) · Chrysalis
+(wavetable: two table oscillators, warps, unison ×16, filters, 4 envelopes,
+4 drawn LFOs, matrix, macros, its TABLE page).
+
+### M4: Audio
+Sampler (WAV + FLAC) · Starter Kit (65 CC0 one-shots) · browser in tabs
+(Files with search and your own folders, Instruments, Effects) · audio clips
+(shared like patterns, trims, fades with curves, gain, reverse) · audio stored
+with the project (relative paths, Collect) · MIDI import and export · loop
+regions (Shift+drag a ruler) · the context bar and F3 · the Recorder (scratch
+tape, wait for sound with pre-roll, send or append) · the tape and clips
+played on their own through a mixer insert · Lyra's icon on the desktop.
+
+### M5: Plugins and automation
+Automation clips (shared curves, several links, chase and hold, the
+automation editor, Automate on any control) · the plugin kit (`lyra-kit`:
+editors in their own crates) · Octavia (bowed strings with a performer: note
+ids, look-ahead, her faceplate) · plugins laid out as `plugins/<name>/`.
+
+### The UI port (2026-11-25)
+Every widget from the settled catalog: buttons, mode switch, folder tabs,
+dropdowns, list rows, text fields, LCDs and number pickers, scrollbars, hints,
+dialogs, plates, meters, checkbox, splitter, busy, drop ghost; menus as LCD
+drawers. Fluttersine and Chrysalis keep their own look.

@@ -1,5 +1,7 @@
 # The UI port: where it stands
 
+> **Closed 2026-11-28.** Everything still open here moved to [docs/ROADMAP.md](../../docs/ROADMAP.md) (UI: pass two and the areas). Kept as the record of how the port went.
+
 For whoever continues the port (a later session, or another agent). The spec is
 [catalog-next.html](catalog-next.html) (its "Settled" index). The old look is in
 [widget-catalog.html](widget-catalog.html). Rules: Fluttersine and Chrysalis are

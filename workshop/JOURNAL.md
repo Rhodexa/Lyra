@@ -17,6 +17,7 @@ no marks would default to not urgent or 'coding teams judges'
 - [ ] No way to delete patterns fast and in mass
 - [ ] Lyra always opens the arbitrary folder Music.
 - [ ] ! Folder dialogue bolcks main Window, making the system believe it stopped working (resposing) when in reality it is awaiting for the file picker
+- [ ] *(from chat, 2026-11-28)* Testing dialogue, I had to add my library of dialogue lines to the global library by hand before I could use it. A project's own sounds should be reachable without that.
 
 ## Wishes
 *Things you wish Lyra did.*
@@ -33,7 +34,6 @@ no marks would default to not urgent or 'coding teams judges'
 ## Noticed by Claude
 *Only what needs you: a question or something to try. Claude's longer notes (known limits, leftovers) are in [NOTES.md](NOTES.md); finished items in [DONE.md](DONE.md).*
 
-- [ ] *(from chat, 2026-11-16)* The instrument window's top bar (name field, "Lyra FM", mixer dropdown) looks out of place above the Fluttersine rack: restyle it in the plate language, later. Also still open: rename "Lyra FM" to Fluttersine (one word in `lyra-dsp`).
 - [ ] Remember sizes / zoom between runs? You'd rather Lyra remembered as little as possible (2026-11-22), so this waits until a size really bothers you. "Copy as code" in F12 and I'll make your numbers the defaults.
 - [ ] Wheel-over-note changes velocity only while *hovering* a note. With a selection but no hover, the wheel still scrolls, otherwise you couldn't scroll while anything is selected. Tell me if you want it the other way. Re: we'll tackle this later
 - [ ] The synths' logos moved with their editors: export Fluttersine's wordmark over `plugins/fluttersine/editor/assets/logo.png` and Chrysalis's emblem over `plugins/chrysalis/editor/assets/emblem.png` (live reload works as before).
