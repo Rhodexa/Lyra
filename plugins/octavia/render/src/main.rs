@@ -205,8 +205,9 @@ fn run(input: &Path, args: &Args, inst: &Instrument) -> Result<(), String> {
     let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let is_midi = ext == "mid" || ext == "midi";
     let text = if is_midi { String::new() } else { std::fs::read_to_string(input).map_err(|e| e.to_string())? };
-    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("out").trim_end_matches(".curves").to_string();
     let is_curves = input.extension().is_some_and(|e| e == "csv");
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
+    let stem = if is_curves { stem.strip_suffix(".curves").unwrap_or(stem) } else { stem };
 
     let t0 = Instant::now();
     let (score, curves, mono, decisions) = if is_curves {
@@ -286,8 +287,8 @@ fn run(input: &Path, args: &Args, inst: &Instrument) -> Result<(), String> {
     let peak = left.iter().chain(&right).fold(0.0f32, |m, v| m.max(v.abs()));
     let gain = if peak > 0.89 { 0.89 / peak } else { 1.0 };
 
-    let base = args.out.join(&stem);
-    let wav = base.with_extension("wav");
+    let base = args.out.join(stem);
+    let wav = with_suffix(&base, ".wav");
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: args.sr as u32,

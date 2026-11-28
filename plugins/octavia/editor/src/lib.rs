@@ -19,7 +19,6 @@
 //!  │ [STUDENT ]  ┃   ┃   ┃   ┃         natural bright [STOPS]  │
 //!  │ [VIRTUOSO]  ┃   ┃   ┃   ┃        [ARCO | PIZZ | TREM]     │
 //!  │ [SESSION ]  intonation dexterity bowing composure        │
-//!  │ rhodune! lab                                             │
 //!  └──────────────────────────────────────────────────────────┘
 //! ```
 //!
@@ -423,9 +422,9 @@ fn show(ui: &mut Ui, host: &mut dyn Host) {
     }
     p.caption("patch", X2 + COL2 / 2.0, ptop + 40.0 + 7.0, Align::Center, true);
 
-    // ── Foot ──
+    // ── Foot ── Text removed
     let foot = p.at(X1, look::caps_baseline(FOOT_Y, 8.0));
-    look::label(&p.painter, "rhodune! lab", foot, Align::Left, 8.0, 0.2, false, look::TEXT_SECONDARY);
+    look::label(&p.painter, "", foot, Align::Left, 8.0, 0.2, false, look::TEXT_SECONDARY);
 
     // Moving while something plays or a message shows; otherwise look in
     // now and then for the song starting.

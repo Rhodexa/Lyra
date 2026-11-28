@@ -18,7 +18,7 @@ There's still a lot of work to do, but I thought it was about time I let other p
 
 It's free, it's open source, and if you find something interesting in it, all the better. Make some noise, break things, have fun. :3
 
-Oh, and those original dialogue files? Still waiting.
+Ah, and those original dialogue files? Still waiting.
 
 
 ## What's in it
@@ -99,8 +99,6 @@ I design Lyra, try to make things with it, complain about whatever gets in my wa
 A good portion of Lyra's development starts with me trying to use it and going "Wait, why can't I do this?"
 
 If you're curious about the process, our working notes and my ever-growing journal of annoyances, ideas and wishes are in [workshop/](workshop/README.md).
-
-Lyra is part of Rhodune! Lab, my little corner of the world where I make things that occasionally work. :3
 
 
 ## License

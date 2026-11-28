@@ -1,0 +1,12 @@
+# A cue for a door opening onto something curious.
+# The plucks are footsteps. Leave the first bowed note room to answer.
+tempo 76
+p
+pizz C3:e r G3 r D3:q r arco
+mp
+(Eb3:e G3 Bb3:q) r:e (A3:e G3:q)
+p < D3+A3:h f
+mp
+('G3:e F3 Eb3:q) r:e D3:e
+p
+C3:h r:h
