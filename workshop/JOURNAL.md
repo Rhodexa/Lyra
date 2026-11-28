@@ -20,7 +20,6 @@ no marks would default to not urgent or 'coding teams judges'
 
 ## Wishes
 *Things you wish Lyra did.*
-- [ ] *(from chat, 2026-11-23)* Loop regions are drawn with Alt+drag, but Alt also means "off the grid", so a loop can't be fine-tuned. Maybe Shift+drag instead? And a "clear selection" button in the context bar?
 - [ ] *(from chat, 2026-11-23, later)* Sit down and make reaching both areas (top and bottom) and their editors easy, now that the toolbar only opens panels.
 
 - [ ] *(from chat, 2026-11-26)* The playhead in Lyra's eye colours, with a head triangle twice as wide (the arranger's and the roll's: they share `timeline`).

@@ -46,7 +46,7 @@ built before the line it depends on.
 - [x] Lyra's logo as its window and desktop icon (`lyra --install-desktop`)
 - [x] The browser in tabs (Files, Instruments, Effects): search every folder by name, add any folder (your animation project's voice folder), each file's length
 - [x] Audio stored with the project: sounds in the song's folder or the one above saved relative to the song; Collect copies the rest into `audio/`, then the destructive editor and recording below
-- [x] MIDI: export selected notes / a span of bars / a pattern / a loop of the song; import a file (each part an instrument and pattern), or drop one on the piano roll or a track; loop regions (Alt+drag a ruler); the context bar and F3
+- [x] MIDI: export selected notes / a span of bars / a pattern / a loop of the song; import a file (each part an instrument and pattern), or drop one on the piano roll or a track; loop regions (Shift+drag a ruler); the context bar and F3
 - [x] The Recorder: a scratch tape (record / pause / clear, wait for sound with pre-roll, input device), send to the arranger or append to the open clip as a new version; recordings land in the song's `audio/`
 - [x] Play the tape and the open clip on their own, through a mixer insert (with its effects); sent takes play there too
 - [ ] Hear the input live through that insert while recording

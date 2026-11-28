@@ -15,7 +15,7 @@ explains how the pieces fit; this is the quick reference.
 | Play notes | typing keyboard: `Z`–`M` and `Q`–`P` rows; `-` / `=` octave (shown in the top bar) |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` |
 | What can I do here? | the **context bar** (bottom right) offers what fits the selection; `F3` shows the same at the mouse |
-| Loop a part | Alt+drag along a ruler (arrangement: the song; piano roll: the pattern), snapped to the grid; playback stays inside it. Alt+click the ruler, or "Clear loop", to take it away |
+| Loop a part | Shift+drag along a ruler (arrangement: the song; piano roll: the pattern). Hold Alt during the drag for single-tick precision. Shift+click the ruler or use "Clear loop" to remove it |
 | MIDI out | select notes in the piano roll → context bar / `F3`: *Export notes*, *Export bars n–m* (the bars your notes are in, or the loop: every instrument), *Export pattern*; in the arrangement, a loop exports its bars of the whole song. Plain tracks, one per instrument |
 | MIDI in | **File → Import MIDI…** or double-click a `.mid` in the Files tab: every part becomes an instrument with its own pattern, on its own track. Drag a `.mid` onto a track (from there down) or onto the piano roll (all its notes into the instrument you're editing). Sustain pedal becomes note length; an empty song takes the file's tempo |
 | Knobs | drag (Shift = fine), wheel, double-click to reset |

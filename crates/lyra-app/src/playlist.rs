@@ -115,8 +115,8 @@ enum Drag {
     },
     Erase,
     Seek,
-    /// Alt+drag on the ruler: drawing a loop region from `anchor` (ticks).
-    /// `moved` false at release = it was an Alt+click, which clears the loop.
+    /// Shift+drag on the ruler: drawing a loop region from `anchor` (ticks).
+    /// `moved` false at release = it was a Shift+click, which clears the loop.
     Loop {
         anchor: f32,
         moved: bool,
@@ -638,7 +638,7 @@ impl Playlist {
                     let mut rv = self.rows(grid, p.tracks.len());
                     self.drag = Drag::VBar(vbar.press(&mut rv, pos));
                     self.set_rows(rv, grid);
-                } else if ruler.contains(pos) && pressed_p && mods.alt {
+                } else if ruler.contains(pos) && pressed_p && mods.shift {
                     self.drag = Drag::Loop { anchor: view.tick(pos.x), moved: false };
                 } else if ruler.contains(pos) && pressed_p {
                     out.push(Action::SongMode(true));
@@ -682,7 +682,7 @@ impl Playlist {
             }
         } else {
             if matches!(self.drag, Drag::Loop { moved: false, .. }) {
-                self.looped = None; // Alt+click: no loop
+                self.looped = None; // Shift+click: no loop
             }
             self.drag = Drag::None;
         }
@@ -1152,7 +1152,8 @@ impl Playlist {
                 let tick = v.tick(pos.x).max(0.0);
                 *moved |= (tick - *anchor).abs() * v.time.ppt >= 3.0;
                 if *moved {
-                    self.looped = Some(timeline::loop_span(*anchor, tick, self.snap));
+                    let step = if mods.alt { 1 } else { self.snap };
+                    self.looped = Some(timeline::loop_span(*anchor, tick, step));
                 }
             }
             Drag::Hand { last } => {

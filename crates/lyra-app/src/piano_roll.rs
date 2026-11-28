@@ -101,8 +101,8 @@ enum Drag {
         grab: f32,
     },
     Seek,
-    /// Alt+drag on the ruler: drawing a loop region from `anchor` (ticks).
-    /// `moved` false at release = it was an Alt+click, which clears the loop.
+    /// Shift+drag on the ruler: drawing a loop region from `anchor` (ticks).
+    /// `moved` false at release = it was a Shift+click, which clears the loop.
     Loop {
         anchor: f32,
         moved: bool,
@@ -668,7 +668,7 @@ impl PianoRoll {
                 out.push(Action::NoteOff(k));
             }
             if matches!(self.drag, Drag::Loop { moved: false, .. }) {
-                self.looped = None; // Alt+click: no loop
+                self.looped = None; // Shift+click: no loop
             }
             if let Drag::BendTo { note, .. } = self.drag {
                 // Let go on the note's own row: no bend.
@@ -992,7 +992,7 @@ impl PianoRoll {
             let mut rv = self.rows(view.grid);
             self.drag = Drag::VBar(vbar.press(&mut rv, pos));
             self.set_rows(rv, view.grid);
-        } else if ruler.contains(pos) && primary && mods.alt {
+        } else if ruler.contains(pos) && primary && mods.shift {
             self.drag = Drag::Loop { anchor: view.tick(pos.x), moved: false };
         } else if ruler.contains(pos) && primary {
             // The piano roll's ruler is about *this pattern*: hear it from here.
@@ -1144,7 +1144,8 @@ impl PianoRoll {
                 let tick = view.tick(pos.x).clamp(0.0, pattern_ticks);
                 *moved |= (tick - *anchor).abs() * view.ppt >= 3.0;
                 if *moved {
-                    self.looped = Some(timeline::loop_span(*anchor, tick, self.snap));
+                    let step = if mods.alt { 1 } else { self.snap };
+                    self.looped = Some(timeline::loop_span(*anchor, tick, step));
                 }
             }
             Drag::Audition => {

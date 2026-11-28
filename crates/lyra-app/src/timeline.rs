@@ -468,8 +468,8 @@ pub fn paint_playhead(painter: &Painter, x: f32, ruler: Rect, lines: egui::Range
 
 // ── Loop regions ──
 //
-// Drawn on purpose only: Alt+drag along a ruler, snapped to the grid. Alt+click
-// on the ruler (or the context bar's "Clear loop") takes it away. A plain click
+// Shift+drag along a ruler draws a loop. Alt switches from grid to tick precision.
+// Shift+click (or the context bar's "Clear loop") takes it away. A plain click
 // on the ruler always means "play from here". While one is set, playback stays
 // inside it. Not saved with the song.
 
@@ -524,5 +524,6 @@ mod loop_tests {
         assert_eq!(super::loop_span(390.0, 1150.0, 384), (384, 1152));
         assert_eq!(super::loop_span(1150.0, 390.0, 384), (384, 1152), "either direction");
         assert_eq!(super::loop_span(400.0, 410.0, 384), (384, 768), "at least a step");
+        assert_eq!(super::loop_span(410.4, 400.6, 1), (401, 410), "off-grid, at tick precision");
     }
 }
