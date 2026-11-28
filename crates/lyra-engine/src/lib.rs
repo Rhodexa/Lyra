@@ -1106,8 +1106,10 @@ impl Engine {
         // What plays round and round: the loop region, or the whole sequence.
         let (from, to) = self.span();
         let len = to - from;
-        if !(from..to).contains(&self.pos) {
-            self.pos = from; // started (or moved) outside the loop: go to its start
+        // Past the loop's end: back to its start. Before the loop it plays on
+        // into it (a lead-in) and only wraps once it reaches the end.
+        if self.pos >= to {
+            self.pos = from;
         }
         let start = self.pos;
         let end = start + ticks_per_sample * n as f64;
@@ -1134,15 +1136,17 @@ impl Engine {
             }
         }
 
-        // A tick `t` in the loop sounds in this block if `t` or `t + len`
-        // (after wrapping around the loop end) lies in [start, end).
+        // A tick `t` sounds in this block if it lies in [start, end), or, when
+        // it's inside the loop, if `t + len` does (after wrapping around the
+        // loop end). Before the loop only plays in a lead-in, never again.
         // Also says which pass it is: 0 this one, 1 the next (wrapped).
         let offset_of = |t: f64| -> Option<(u32, u32)> {
-            if !(from..to).contains(&t) {
+            if t >= to {
                 return None;
             }
             [(t, 0), (t + len, 1)]
                 .into_iter()
+                .filter(|&(_, lap)| lap == 0 || t >= from)
                 .find(|&(c, _)| c >= start && c < end)
                 .map(|(c, lap)| ((((c - start) / ticks_per_sample) as u32).min(n as u32 - 1), lap))
         };
@@ -1187,6 +1191,9 @@ impl Engine {
             let (a, z) = (b.start as f64, (b.start + b.len) as f64);
             // This pass, or (after the loop's end, wrapped) the next one.
             for (shift, lap) in [(0.0, 0), (len, 1)] {
+                if lap == 1 && (b.note_start as f64) < from {
+                    continue; // a lead-in note doesn't come round again
+                }
                 let (s, e) = (start - shift, end - shift);
                 if e > a && s <= z && ch.events.len() < ch.events.capacity() {
                     let event = Event::NoteExpression {
@@ -1204,7 +1211,7 @@ impl Engine {
         if end >= to {
             self.laps = self.laps.wrapping_add(1);
         }
-        self.pos = from + (end - from) % len;
+        self.pos = if end < to { end } else { from + (end - to) % len };
     }
 
     /// The `lyra.note-lookahead` forecast for every channel that asked:
@@ -1228,7 +1235,10 @@ impl Engine {
             let horizon = start + ch.lookahead * ticks_per_second;
             for note in self.seq.notes.iter().filter(|n| n.channel as usize == c) {
                 let on = note.start as f64 + if (note.start / TICKS_PER_STEP) % 2 == 1 { swing_ticks } else { 0.0 };
-                if !(from..to).contains(&on) {
+                // Inside the loop it comes round again; before it, only in a
+                // lead-in still ahead of us.
+                let repeats = on >= from;
+                if on >= to || (!repeats && on < start) {
                     continue;
                 }
                 // Its first pass at or after `start`, then every loop after.
@@ -1241,6 +1251,9 @@ impl Engine {
                         velocity: note.velocity,
                         id: note_id(note, laps.wrapping_add(lap)),
                     });
+                    if !repeats {
+                        break;
+                    }
                     at += len;
                     lap += 1;
                 }
@@ -1601,6 +1614,7 @@ mod tests {
         let notes = (0..4).map(|b| SeqNote { key: 60 + b as u8, ..note(b * 96, 24) }).collect();
         h.send(Command::SetSequence(Box::new(Sequence { length: 384, notes, bends: Vec::new() })));
         h.send(Command::SetLoop(Some((96.0, 192.0))));
+        h.send(Command::Seek(96.0));
         h.send(Command::Play);
         run(&mut eng, 3 * 96 * 250 - 1000); // just under three passes (96 ticks = 24 000 samples)
         let log = log.lock().unwrap();
@@ -1613,6 +1627,81 @@ mod tests {
             .collect();
         assert_eq!(ons.iter().map(|o| o.1).collect::<Vec<_>>(), vec![61, 61, 61], "only the looped beat");
         assert!((23_900..=24_100).contains(&(ons[1].0 - ons[0].0)), "once per pass: {ons:?}");
+    }
+
+    /// Every note-on as (sample, key), after `before` and playing `samples`.
+    fn loop_ons(before: impl FnOnce(&mut EngineHandle), samples: usize) -> Vec<(u64, u8)> {
+        let (mut eng, mut h, log) = setup();
+        // A note on each beat (keys 60..63); loop the third beat (ticks 192..288).
+        let notes = (0..4).map(|b| SeqNote { key: 60 + b as u8, ..note(b * 96, 24) }).collect();
+        h.send(Command::SetSequence(Box::new(Sequence { length: 384, notes, bends: Vec::new() })));
+        h.send(Command::SetLoop(Some((192.0, 288.0))));
+        before(&mut h);
+        h.send(Command::Play);
+        run(&mut eng, samples);
+        let log = log.lock().unwrap();
+        log.iter()
+            .filter_map(|(at, e)| match e {
+                Event::NoteOn { key, .. } => Some((*at, *key)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn playing_from_before_a_loop_runs_into_it_then_goes_round() {
+        let ons = loop_ons(|_| {}, 5 * 24_000 - 1000); // just under five beats
+        assert_eq!(ons.iter().map(|o| o.1).collect::<Vec<_>>(), vec![60, 61, 62, 62, 62], "{ons:?}");
+        for (i, &(at, _)) in ons.iter().enumerate() {
+            let want = i as u64 * 24_000;
+            assert!(at.abs_diff(want) <= 100, "beat {i} at {at}, not {want}");
+        }
+    }
+
+    #[test]
+    fn playing_from_past_a_loop_starts_at_the_loop() {
+        let ons = loop_ons(|h| h.send(Command::Seek(300.0)), 2 * 24_000 - 1000);
+        assert_eq!(ons.iter().map(|o| o.1).collect::<Vec<_>>(), vec![62, 62], "{ons:?}");
+        assert!(ons[0].0 < 100, "straight to the loop's start: {ons:?}");
+    }
+
+    #[test]
+    fn the_forecast_sees_a_lead_in_once_and_the_loop_round_and_round() {
+        let (mut eng, mut h, _) = setup();
+        let (log, said): (Log, Said) = Default::default();
+        let seer = Seer { log: log.clone(), said: said.clone(), clock: 0 };
+        h.send(Command::Arrange(Arrangement::new(vec![Place::Fresh(Some(ChannelSlot::new(
+            Box::new(seer),
+            48_000.0,
+        )))])));
+        // Four quarter notes; loop the second half bar, play in from the start.
+        let notes = (0..4).map(|b| SeqNote { key: 60 + b as u8, ..note(b * 96, 48) }).collect();
+        h.send(Command::SetSequence(Box::new(Sequence { length: 384, notes, bends: Vec::new() })));
+        h.send(Command::SetLoop(Some((192.0, 384.0))));
+        h.send(Command::Play);
+        run(&mut eng, 48_000 * 5 - 1000); // ten beats, less a little
+        let (log, said) = (log.lock().unwrap(), said.lock().unwrap());
+        let ons: Vec<(u64, NoteId, u8)> = log
+            .iter()
+            .filter_map(|&(at, e)| match e {
+                Event::NoteOn { key, id, .. } => Some((at, id, key)),
+                _ => None,
+            })
+            .collect();
+        let keys: Vec<u8> = ons.iter().map(|o| o.2).collect();
+        assert_eq!(keys, vec![60, 61, 62, 63, 62, 63, 62, 63, 62, 63], "{ons:?}");
+        let mut ids: Vec<NoteId> = ons.iter().map(|o| o.1).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), ons.len(), "every pass of a note is a new id");
+        for &(at, id, key) in &ons {
+            let seen: Vec<&(u64, NoteId, u8)> = said.iter().filter(|s| s.1 == id).collect();
+            assert!(!seen.is_empty(), "note {key} at {at} was never forecast");
+            assert!(seen.iter().all(|s| s.2 == key && s.0.abs_diff(at) <= 1), "{key} at {at}: {seen:?}");
+        }
+        // The lead-in is never promised again once it's behind us.
+        let lead: Vec<NoteId> = ons.iter().filter(|o| o.2 < 62).map(|o| o.1).collect();
+        assert!(said.iter().all(|s| s.2 >= 62 || lead.contains(&s.1)), "a lead-in note forecast twice");
     }
 
     #[test]
