@@ -3,6 +3,10 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**Sharing prep (2026-11-28)**
+- [x] *(Claude)* A README that says what Lyra is (intro in Rhodexa's words), controls and dev notes in docs/, CI on Linux (124d719, a6dfc6f, 407a0c1).
+- [x] *(Claude)* `LYRA_SCREENSHOT` wrote uncompressed 8.6 MB PNGs. *→ compressed, same pixels, 280 KB (728b03d).*
+
 **Workshop split (2026-11-27)**
 - [x] *(Rhodexa)* Separate how Lyra is made from what Lyra is. *→ `workshop/` holds the journal, DONE, NOTES and the design drop-box (was `JOURNAL.md`, `docs/journal`, `docs/design`); Octavia's hand-off notes and journal are in `plugins/octavia/workshop/`; `docs/` is architecture, roadmap, manual and specs. Backup files untracked; the F12 panel no longer says "paste to Claude".*
 
