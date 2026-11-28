@@ -4,6 +4,7 @@ Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
 **Sharing prep (2026-11-28)**
+- [x] *(Rhodexa, from chat)* Pressing play before a loop jumped the playhead into it. *→ it plays in from where it is and wraps at the loop's end; only past the end does it go to the loop's start (c145d80).*
 - [x] *(Claude)* A README that says what Lyra is (intro in Rhodexa's words), controls and dev notes in docs/, CI on Linux (124d719, a6dfc6f, 407a0c1).
 - [x] *(Claude)* `LYRA_SCREENSHOT` wrote uncompressed 8.6 MB PNGs. *→ compressed, same pixels, 280 KB (728b03d).*
 
