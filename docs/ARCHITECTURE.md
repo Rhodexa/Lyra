@@ -16,7 +16,7 @@ lyra-app ─────► lyra-model      project data + undo            (no a
    └──► lyra-engine ──────► lyra-plugin     the ONE plugin interface (trait Plugin)
 ```
 
-The engine only ever sees `Box<dyn Plugin>` (think `std::unique_ptr<IPlugin>`).
+The engine only ever sees `Box<dyn Plugin>`: any plugin, behind one interface.
 A plugin crate describes itself in a `PLUGINS` list of `PluginInfo` (id,
 name, parameter table, presets, a constructor); `lyra-catalog` gathers those
 lists. A plugin's knobs are declared in the plugin's own crate, next to the
@@ -35,7 +35,7 @@ code that reads them.
 ## Threads: two, and three one-way pipes
 
 ```text
- UI thread ("main loop", ~60-120 fps)        audio thread ("ISR", every ~5 ms)
+ UI thread (~60-120 fps)                     audio thread (every ~5 ms)
  ───────────────────────────────────         ─────────────────────────────────
  views edit Project
  Bridge::sync diffs Project ── Commands ───► Engine::process
