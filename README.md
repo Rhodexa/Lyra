@@ -1,20 +1,25 @@
 # Lyra
 
-A small, free DAW for Linux, made by an artist who just wanted to edit some sound.
+A little free DAW for Linux.
 
-<!-- SCREENSHOT: the whole app with a song open (arrangement + piano roll). -->
+<!-- SCREENSHOT: the whole app with a song open. -->
 
-Howdy! Lyra started with a tiny job: a few lines of dialogue, a
-door opening, a bit of reverb. None of the tools I tried felt comfortable
-for it, so I started making my own… and it got slightly out of hand. It's a
-whole DAW now, with patterns, a piano roll, a mixer and a few instruments of
-its own, and I've made real songs in it, music and dialogue cut together.
+**Hay there!**
 
-It borrows ideas from software I like, it's very much a work in progress,
-and I'm sharing it in case it's useful to you too. Poke around, make
-something, and tell me what breaks.
+So, I wanted to edit a few lines of dialogue, add the sound of a door opening and put some reverb on it. I couldn't quite get comfortable with the software I tried, so I thought I'd make something of my own.
 
-<!-- AUDIO / VIDEO: a song made in Lyra, and Octavia playing. -->
+Things got a little out of hand.
+
+Lyra is now a whole DAW, apparently. It borrows quite a few ideas from other software I like, along with a few oddities of its own. Somewhere along the way I even managed to make some music with it!
+
+<!-- AUDIO / VIDEO: a song made in Lyra. -->
+
+There's still a lot of work to do, but I thought it was about time I let other people play with it.
+
+It's free, it's open source, and if you find something interesting in it, all the better. Make some noise, break things, have fun. :3
+
+Oh, and those original dialogue files? Still waiting.
+
 
 ## What's in it
 
@@ -87,11 +92,16 @@ cargo run --release -- --install-desktop
 
 ## How it's made
 
-I'm an artist, not a Rust programmer. I design Lyra, test it by making
-things with it, and decide what it should do; Claude, Anthropic's AI model,
-writes the code. Our working notes, including my journal of friction and
-wishes that decides what gets built next, are in [workshop/](workshop/README.md).
-Lyra is part of Rhodune! Lab, my little studio of art, audio and homemade tools.
+I don't know Rust. I do, however, have a rather long list of opinions about how things should work, and experience in C-style code
+
+I design Lyra, try to make things with it, complain about whatever gets in my way, and figure out how I'd rather have it work. Claude (Anthropic's AI model) does the programming. We go back and forth quite a bit.
+
+A good portion of Lyra's development starts with me trying to use it and going "Wait, why can't I do this?"
+
+If you're curious about the process, our working notes and my ever-growing journal of annoyances, ideas and wishes are in [workshop/](workshop/README.md).
+
+Lyra is part of Rhodune! Lab, my little corner of the world where I make things that occasionally work. :3
+
 
 ## License
 

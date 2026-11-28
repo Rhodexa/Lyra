@@ -3,14 +3,14 @@
 How Lyra gets made. None of this is needed to use or build Lyra; it's here
 because the process is part of the project, and it's all open anyway.
 
-Lyra is designed, directed and tested by Rhodexa (Rhodune! Lab), and
-implemented in Rust by Claude, Anthropic's AI model, working session by
-session from these notes. The files here are written for that loop, so
-they speak to "you" and "me" and assume the context of the last session.
+I use Lyra, write down whatever gets in the way, and Claude (Anthropic's AI
+model) writes the code, session by session, from these notes. They're
+written for that back-and-forth, so they say "you" and "me" a lot and
+assume you were there last time.
 
 | file | what |
 |---|---|
-| [JOURNAL.md](JOURNAL.md) | Rhodexa's friction and wishes from real use; what gets worked on comes from here |
+| [JOURNAL.md](JOURNAL.md) | my friction and wishes from real use; what gets worked on comes from here |
 | [DONE.md](DONE.md) | every journal item that got finished, with the commit that did it |
 | [NOTES.md](NOTES.md) | known limits and leftovers noticed while building |
 | [design/](design/README.md) | the UI design drop-box: mockups, the HTML widget catalogs that are the visual spec, the port status |
