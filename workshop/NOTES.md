@@ -5,6 +5,8 @@ things Claude noticed while building: what a feature leaves out on purpose,
 what a song needed and didn't have. Nothing here is urgent. When one starts
 to matter, it goes back into JOURNAL.md as friction or a wish.
 
+- [ ] *(Deleting patterns, 2026-11-29)* A pattern's colour comes from its place in the list, so deleting one shifts the colours of every pattern after it (and their clips). Channels and audio clips store their colour; patterns could too.
+
 - [ ] *(Octavia in Lyra, 2026-11-25)* The generic instrument editor cuts choice labels short: Octavia's Instrument and Patch read "CE…" and "AR…" in their dropdowns (the value under them is whole). Octavia gets her own faceplate soon, but other plugins with longer choices will hit it.
 
 - [ ] *(Octavia in Lyra, 2026-11-25)* Plugins can report latency (`Plugin::latency`), but Lyra doesn't compensate it. Nothing built in needs it today (Octavia gets look-ahead instead); hosted CLAP plugins with latency will.

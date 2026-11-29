@@ -3,6 +3,12 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**The arrangement (2026-11-29)**
+- [x] *(Rhodexa)* A pattern not on the timeline (or not playing yet) showed a playhead running from its start; a clip starting mid-pattern showed it from 0. *→ two causes: the clip's offset was ignored, and a silent pattern fell back to the song's playhead; now it follows its clip, or rests at the start (302782c).*
+- [x] *(Rhodexa)* ! Playhead position in the viewport bar. *→ a thin gold line in the overview bar of the arrangement and piano roll; `F` slides the view to the playhead (5935438).*
+- [x] *(Rhodexa)* Warn quietly about clips hidden behind others. *→ a quiet "+n" after the track's name (d314856).*
+- [x] *(Rhodexa)* No way to delete patterns fast and in mass. *→ there was no way at all: Ctrl/Shift+click picks several, Delete / context bar / right-click removes them with their clips; "Select unused" (8be7da3).*
+
 **File dialogs (2026-11-29)**
 - [x] *(Rhodexa)* ! The folder dialog blocked the main window, so the desktop thought Lyra stopped responding. *→ every dialog runs on its own thread; Lyra dims and the status bar says "Waiting for the file dialog…" (f0abed6).*
 - [x] *(Rhodexa)* Lyra always opened the arbitrary folder Music. *→ dialogs start in the song's folder, else the last folder you picked (f0abed6).*

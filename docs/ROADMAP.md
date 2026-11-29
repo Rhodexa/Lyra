@@ -27,19 +27,10 @@ starts warm.
    its own thread, Lyra dimmed and saying so; they start in the song's
    folder (else the last one picked); the Starter Kit is found beside a
    packaged binary.
-3. **The arrangement's honesty** (`app.rs` `pattern_position`, `timeline.rs`,
-   `playlist.rs`, `pool.rs`).
-   - The pattern playhead bug has two causes: `pattern_position` ignores
-     the clip's `offset`, and when the pattern isn't playing the editor
-     falls back to the *song* playhead (`local.unwrap_or(playhead)`). Fix:
-     add the offset; draw no moving playhead when the pattern isn't sounding.
-   - The playhead in the overview bar: a thin vertical line in the
-     miniature, so you see where you are. Plus a key that slides the view
-     to the playhead.
-   - A quiet count of clips hidden behind others.
-   - Select many patterns in the pool, delete from the context bar
-     (today the pool only has *Clone*).
-   - `~` Insert / remove time: slide everything after the playhead.
+3. ~~**The arrangement's honesty**~~ done 2026-11-29: the pattern playhead
+   (offset, rests when silent), the playhead in the overview bar and `F` to
+   find it, "+n" for buried clips, deleting many patterns. Left for later:
+   `~` insert / remove time (slide everything after the playhead).
 4. **The Sampler you can actually give a sound to** (Rhodexa, 2026-11-29: the
    essential part is that today you can't tell how to put a sound in it).
    Today the only ways in are hidden: drop a sample on a rack *name*, or
@@ -92,9 +83,6 @@ Editing dialogue and sound effects for an animation, end to end.
 
 - [ ] An audio page: output device, buffer size, a test tone (today only the
       system default and `LYRA_BUFFER`).
-- [ ] A pattern that isn't on the timeline, or a clip that doesn't start at the
-      pattern's tick 0, shows its playhead from the pattern's start (session 3).
-- [ ] Delete many patterns at once (session 3).
 - [ ] Configurable chrome colours (the accent mint and gold): idea from 2026-11-29,
       needs `L_MINT`/`L_AMBER` to become runtime theme values. Not soon.
 
