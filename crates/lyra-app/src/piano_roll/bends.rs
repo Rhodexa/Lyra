@@ -145,7 +145,7 @@ impl PianoRoll {
     pub(super) fn paint_bends(&self, painter: &Painter, v: &View, notes: &[Note], color: Color32, hover: Option<Pos2>) {
         let hot = hover.and_then(|p| hit(v, notes, p));
         // Quiet at rest (they're notes' details, not notes); full under the mouse.
-        let rest = color.gamma_multiply(0.45);
+        let rest = color.gamma_multiply(0.6);
         for i in 0..notes.len() {
             let Some(s) = shape(v, notes, i) else { continue };
             let lit = matches!(hot, Some(Part::Curve(j) | Part::Start(j) | Part::End(j) | Part::Ring(j)) if j == i);
