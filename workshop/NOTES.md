@@ -41,4 +41,6 @@ to matter, it goes back into JOURNAL.md as friction or a wish.
   - Dawnbreaker flat out: average 17%, 99.9th 28%; Octavia Chords 21% and Lead Octavia 16% of all time, Chrysalis Choir 14%, then a reverb on each of 14 inserts (~1.6–2.6% each).
   - Rare single-block spikes to ~100% in a first run didn't repeat: the system, or memory touched for the first time, not a code path.
   - Only Octavia allocates while playing (8 and 6 times over Dawnbreaker).
+  - *perf (2026-11-29), Dawnbreaker by function:* Octavia's `BowVoice::process` 21% and `Sound::hop` 11%; Lyra's Reverb 19% (14 copies); the engine itself 9%; Chrysalis's `osc_lookup` 15%; Fluttersine 3.5%. To profile: `CARGO_PROFILE_RELEASE_DEBUG=true cargo build --release -p lyra-app --target-dir target/prof`, then `perf record -F 1999 -- target/prof/release/lyra --profile song.lyra` and `perf report --stdio --no-children --sort symbol` (add `--symbols NAME --sort srcline` for lines).
+  - *First fixes (a2930bc):* notes found by binary search instead of scanning the song every block; denormals flushed on the audio thread; the Reverb without a division per step, resting once its tail is over. Best of three renders: Dawnbreaker 20.3 → 17.1 s, Muffins 11.2 → 9.4 s. Output changes stay below −73 dB (a limiter at the master tips slightly differently when a reverb rests; the dropped tail itself is −140 dB).
 
