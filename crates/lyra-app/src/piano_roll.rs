@@ -27,10 +27,10 @@
 //! Ctrl+D or Ctrl+B (duplicate after), Ctrl+Q (quantize), ↑↓ semitone,
 //! Ctrl+↑↓ octave, ←→ nudge by snap, Ctrl+←→ by a beat, Esc.
 
-use crate::widgets;
 use crate::keys::Action;
 use crate::theme::{self, cr, stroke};
 use crate::timeline::{self, Input, Overview, OverviewDrag, RowView, TimeView, VBar, VDrag, Wheel};
+use crate::widgets;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, StrokeKind, Ui};
 use lyra_model::{theory, ChannelId, Chord, History, Note, Project, Scale, TICKS_PER_BAR, TICKS_PER_STEP};
 
@@ -41,7 +41,8 @@ mod typing;
 const LANE_H: f32 = 56.0;
 const LANE_MIN: f32 = 32.0;
 /// The gap between the grid and the lane: the seam you drag to resize it.
-const SEAM: f32 = 3.0;
+/// The gap between the grid and the lane (gap borders: one gap, like every seam).
+const SEAM: f32 = lyra_kit::gap::GAP;
 const BEAT: u32 = TICKS_PER_STEP * 4;
 
 pub const SNAPS: [(&str, u32); 7] =
@@ -776,9 +777,9 @@ impl PianoRoll {
             }
         }
         if on_seam {
-            // The splitter grip (the same plate as the panels' seams).
-            let c = pos2(vel.center().x, vel.top() - SEAM * 0.5);
-            theme::outlined(&painter, Rect::from_center_size(c, vec2(36.0, 8.0)), 3.0, theme::PLATE);
+            // The splitter grip: the gap itself lights (the same one as the panels' seams).
+            let gap = Rect::from_min_max(pos2(grid.left(), grid.bottom()), pos2(right, vel.top()));
+            widgets::gap_grip(ui.ctx(), ui.layer_id(), gap, matches!(self.drag, Drag::Lane { .. }));
         }
     }
 
@@ -831,7 +832,9 @@ impl PianoRoll {
             ui.label(egui::RichText::new("key").small().color(theme::TEXT_DIM));
             let (mut root, mut scale) = (p.key_root, p.scale);
             let rows: Vec<_> = theory::NOTE_NAMES.iter().map(|n| widgets::DropRow::text(*n)).collect();
-            if let Some(i) = widgets::dropdown(ui, "pr-root", 56.0, &rows, root as usize, false, "The song's key: its root note") {
+            if let Some(i) =
+                widgets::dropdown(ui, "pr-root", 56.0, &rows, root as usize, false, "The song's key: its root note")
+            {
                 root = i as u8;
             }
             let rows: Vec<_> = Scale::ALL.iter().map(|s| widgets::DropRow::text(s.name())).collect();

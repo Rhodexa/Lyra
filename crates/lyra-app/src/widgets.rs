@@ -1235,6 +1235,16 @@ pub fn plate_tag(ui: &Ui, plate: Rect, title: &str) -> f32 {
     r.height()
 }
 
+/// The splitter grip (catalog-next, gap borders): the grip *is* the gap.
+/// Lights `gap` along its whole length (plate grey; dim ink while
+/// `dragging`), through a painter clipped to the gap, so it can never show
+/// over what's on either side. Every resizable seam uses this one: the docked
+/// panels' and any editor's own (the piano roll's lane).
+pub fn gap_grip(ctx: &egui::Context, layer: egui::LayerId, gap: Rect, dragging: bool) {
+    let lit = if dragging { theme::INK_DIM } else { theme::PLATE };
+    ctx.layer_painter(layer).with_clip_rect(gap).rect_filled(gap, 0.0, lit);
+}
+
 /// A field's label (catalog-next, settled): small caps above its control.
 pub fn field_label(ui: &Ui, at: Pos2, text: &str) {
     let g = ui.fonts(|f| {

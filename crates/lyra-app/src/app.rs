@@ -2010,7 +2010,6 @@ fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(egui:
         if !(zone.contains(pos) && (resizing || !dragging)) {
             continue;
         }
-        let lit = if dragging { theme::INK_DIM } else { theme::PLATE };
-        ctx.layer_painter(egui::LayerId::background()).with_clip_rect(gap).rect_filled(gap, 0.0, lit);
+        crate::widgets::gap_grip(ctx, egui::LayerId::background(), gap, dragging);
     }
 }
