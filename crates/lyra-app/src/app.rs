@@ -182,6 +182,9 @@ pub struct LyraApp {
     playhead: f64,
     /// Previews sent to the engine (see `Shared::preview_state`).
     previews_sent: u32,
+    /// The song file the browser's library was last scanned for (its
+    /// folder is the browser's first section).
+    library_for: Option<std::path::PathBuf>,
     /// Decoded samples (shared with samplers on the audio thread).
     samples: crate::samples::Samples,
     frame_count: u64,
@@ -313,6 +316,7 @@ impl LyraApp {
             key_area: 0,
             playhead: 0.0,
             previews_sent: 0,
+            library_for: None,
             samples: crate::samples::Samples::default(),
             frame_count: 0,
             raising: None,
@@ -1022,16 +1026,28 @@ impl LyraApp {
     /// Library scans, previews, the dragged-sample label, drops that nobody
     /// else took, and sample-loading errors.
     fn sample_housekeeping(&mut self, ctx: &egui::Context) {
+        // A song opened or saved somewhere new: its folder becomes the first section.
+        if self.library_for != self.path {
+            self.library_for = self.path.clone();
+            self.ui.rescan = true;
+        }
         if std::mem::take(&mut self.ui.rescan) {
             use crate::samples::{bundled_root, scan, user_root};
-            // Lyra's own kit, your library folder, then the folders you added.
+            // The song's own folder, Lyra's own kit, your library folder, then
+            // the folders you added.
+            let song = self
+                .path
+                .as_deref()
+                .and_then(files::song_folder)
+                .map(|dir| (dir, files::display_name(self.path.as_deref())));
             let added = files::browser_folders().into_iter().map(|path| {
                 let name =
                     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
                 (path, name)
             });
-            self.ui.library = [(bundled_root(), "Lyra".to_string()), (user_root(), "Your library".to_string())]
+            self.ui.library = song
                 .into_iter()
+                .chain([(bundled_root(), "Lyra".to_string()), (user_root(), "Your library".to_string())])
                 .chain(added)
                 .filter_map(|(path, name)| scan(&path, &name))
                 .collect();

@@ -51,6 +51,15 @@ fn folder_of(song: &Path) -> PathBuf {
     std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
+/// The folder a saved song sits in, for the browser to show its sounds
+/// (dialogue lines, takes, `audio/`) without adding them to the library.
+/// None when the song sits loose in your home folder or at the top of the
+/// disk: that would be everything.
+pub fn song_folder(song: &Path) -> Option<PathBuf> {
+    let dir = folder_of(song);
+    (dir != home() && dir.parent().is_some()).then_some(dir)
+}
+
 /// Collect: copies every file the song uses from outside its folder into the
 /// folder's `audio/`, and points the song at the copies, so the folder holds
 /// everything. Lyra's own Starter Kit stays where it is (it ships with Lyra).
