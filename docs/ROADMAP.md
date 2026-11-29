@@ -39,14 +39,29 @@ starts warm.
      the clip's `offset`, and when the pattern isn't playing the editor
      falls back to the *song* playhead (`local.unwrap_or(playhead)`). Fix:
      add the offset; draw no moving playhead when the pattern isn't sounding.
-   - The playhead in the overview bar (the miniature above the ruler).
+   - The playhead in the overview bar: a thin vertical line in the
+     miniature, so you see where you are. Plus a key that slides the view
+     to the playhead.
    - A quiet count of clips hidden behind others.
    - Select many patterns in the pool, delete from the context bar
      (today the pool only has *Clone*).
    - `~` Insert / remove time: slide everything after the playhead.
-4. **The Sampler, finished**: its own spec first (see the questions in the
-   journal), then the engine, then an editor crate on `lyra-kit` with a
-   waveform you drag the points on. Probably 2–3 sessions.
+4. **The Sampler you can actually give a sound to** (Rhodexa, 2026-11-29: the
+   essential part is that today you can't tell how to put a sound in it).
+   Today the only ways in are hidden: drop a sample on a rack *name*, or
+   double-click in the browser; the editor is the generated one, with no
+   sample in sight. The host side exists already (`lyra_kit::Host`
+   `sample` / `set_sample` / `load_sample`). Build its own editor crate on
+   `lyra-kit` (`plugins/sampler/editor`), centred on the sound:
+   - the waveform fills the editor; empty, it *is* the drop zone
+     ("Drop a sound here"), and dropping from the browser onto it works;
+   - the sample's name in the header with Load… (the non-blocking dialog
+     from session 2) and ◀ ▶ to step through the sounds in its folder,
+     hearing each one;
+   - a take from the Recorder can go to a sampler (Send → Sampler);
+   - start / end / loop points dragged on the waveform, then the rest
+     (loop modes, reverse, envelope, filter, glide, choke) as it earns
+     its place. Probably 2 sessions; after session 2, which it needs.
 5. **Transport and reaching things**: tap BPM on the BPM LCD, then the
    journal wish *reaching both areas and their editors*, with the toolbar
    idea (F1/F2/F4).
