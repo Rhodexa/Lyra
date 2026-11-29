@@ -561,11 +561,16 @@ pub fn paint_rubber_band(painter: &Painter, from: Pos2, to: Pos2) {
     painter.rect_stroke(r, cr(0), stroke(1.0, theme::MINT.gamma_multiply(0.7)), egui::StrokeKind::Inside);
 }
 
-/// The playhead, in Lyra's eye colour: a wide marker in the ruler and a line
+/// The playhead, in Lyra's eye colour: a wide marker about 60% of the
+/// ruler's height with the dark outline in its own colour every control has
+/// (Rhodexa picked it over a full-height flat one: "very loud"), and a line
 /// down `lines` (dim while stopped).
 pub fn paint_playhead(painter: &Painter, x: f32, ruler: Rect, lines: egui::Rangef, playing: bool) {
-    let tri = vec![pos2(x - 10.0, ruler.top() + 2.0), pos2(x + 10.0, ruler.top() + 2.0), pos2(x, ruler.bottom() - 2.0)];
-    painter.add(egui::Shape::convex_polygon(tri, theme::GOLD, egui::Stroke::NONE));
+    let (top, h) = (ruler.top() + 2.0, (ruler.height() - 4.0) * 0.6);
+    let tri = |w: f32, t: f32, tip: f32| vec![pos2(x - w, t), pos2(x + w, t), pos2(x, tip)];
+    let outline = theme::outline_of(theme::GOLD);
+    painter.add(egui::Shape::convex_polygon(tri(11.0, top - 1.0, top + h + 2.0), outline, egui::Stroke::NONE));
+    painter.add(egui::Shape::convex_polygon(tri(9.0, top, top + h), theme::GOLD, egui::Stroke::NONE));
     let line = if playing { theme::GOLD } else { theme::GOLD.gamma_multiply(0.35) };
     painter.vline(x, lines, stroke(1.0, line));
 }
