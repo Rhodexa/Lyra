@@ -3,6 +3,11 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**Gap borders (2026-11-28)**
+- [x] *(Rhodexa)* Arrangement and piano roll: elements intersect the scroll bars and draw outside their boxes; the scroll bars have no padding around them. *→ both are built on `timeline::Frame`: overview, ruler + grid, headers, the bar (and the roll's lane) are cells one gap apart on the ground, each painted through a painter clipped to it; the bars are sunken cells, the gaps are their padding (bc0e1fb).*
+- [x] *(Rhodexa)* The piano roll still used the old grip. *→ one grip for every seam, `widgets::gap_grip`: the gap itself lights (ad2033c).*
+- [x] *(Rhodexa)* Seams between docked panels were 1 px, grips showed through panels. *→ the window is the ground, panels stop one gap short, egui's separator lines are off; the grip is the gap, painted clipped to it (943819b, 708684b).*
+
 **Sharing prep (2026-11-28)**
 - [x] *(from chat, 2026-11-23)* Loop regions were drawn with Alt+drag, but Alt also means "off the grid", so a loop couldn't be fine-tuned. *→ Shift+drag draws a loop, Alt during the drag gives tick precision, Shift+click clears (Codex's change, kept; comments cleaned by Claude) (71009fc).*
 - [x] *(Rhodexa, from chat)* Pressing play before a loop jumped the playhead into it. *→ it plays in from where it is and wraps at the loop's end; only past the end does it go to the loop's start (c145d80).*

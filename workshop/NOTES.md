@@ -32,3 +32,4 @@ to matter, it goes back into JOURNAL.md as friction or a wish.
   - Mod wheel, pitch bend and sustain pedal aren't wired (Lyra's events don't have them yet). Chorus/delay from Fluttersine presets now belong in mixer effects.
   - The Ratio knob is continuous (FM Bell needs 5.19). The editor could snap to common ratios unless Alt is held.
 
+- [ ] *(Gap borders, 2026-11-28; for the editor sessions)* The piano roll and the arrangement are laid out by `timeline::Frame` now (the layout block at the top of their `show`). Paint a cell's content with `ui.painter_at(frame.<cell>)`; nothing draws outside its cell any more. Left over: the arrangement's track headers still draw their own row lines (they could be surfaces one gap apart); at tick 0 the playhead's triangle is half clipped by the time cell (it used to spill onto the keys): the playhead redesign should hang its head inside.
