@@ -8,10 +8,10 @@
 //! 5. `bridge.sync` pushes whatever changed to the engine
 
 use crate::areas::{self, Area, Editor};
-use crate::widgets::{self, Hint};
 use crate::bridge::{Bridge, Playing};
 use crate::keys::{Action, Keyboard};
 use crate::theme::{self, cr};
+use crate::widgets::{self, Hint};
 use crate::{audio, demo, editor, files, rack, transport};
 use egui::{Id, Margin, RichText};
 use lyra_engine::{Command, EngineHandle};
@@ -476,16 +476,23 @@ impl LyraApp {
             let pad = 16.0;
             let inner = egui::Frame::NONE.inner_margin(pad).show(ui, |ui| {
                 ui.set_width(360.0);
-                let title = ui.fonts(|f| f.layout_no_wrap("SAVE CHANGES?".into(), theme::label_bold(13.0), theme::LCD_INK));
+                let title =
+                    ui.fonts(|f| f.layout_no_wrap("SAVE CHANGES?".into(), theme::label_bold(13.0), theme::LCD_INK));
                 let (tr, _) = ui.allocate_exact_size(title.size(), egui::Sense::hover());
                 ui.painter().galley(tr.min, title, theme::LCD_INK);
                 ui.add_space(10.0);
-                ui.label(RichText::new(format!("“{name}” has changes that aren't saved.")).font(theme::read(14.0)).color(theme::LCD_INK));
+                ui.label(
+                    RichText::new(format!("“{name}” has changes that aren't saved."))
+                        .font(theme::read(14.0))
+                        .color(theme::LCD_INK),
+                );
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("If you don't save, they're still in Open backup until the next backup replaces them.")
-                        .font(theme::read(12.0))
-                        .color(theme::LCD_INK_DIM),
+                    RichText::new(
+                        "If you don't save, they're still in Open backup until the next backup replaces them.",
+                    )
+                    .font(theme::read(12.0))
+                    .color(theme::LCD_INK_DIM),
                 );
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
@@ -493,7 +500,8 @@ impl LyraApp {
                         answer = Some(false);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let save = widgets::button(ui, widgets::Legend::Text("Save"), Some(theme::L_MINT), "Save  (Enter)");
+                        let save =
+                            widgets::button(ui, widgets::Legend::Text("Save"), Some(theme::L_MINT), "Save  (Enter)");
                         if save.clicked() {
                             answer = Some(true);
                         }
@@ -507,7 +515,11 @@ impl LyraApp {
             ui.painter().set(
                 bg,
                 egui::Shape::Vec(vec![
-                    egui::Shape::rect_filled(r.translate(egui::vec2(0.0, 8.0)).expand(4.0), theme::cr(10), egui::Color32::from_black_alpha(110)),
+                    egui::Shape::rect_filled(
+                        r.translate(egui::vec2(0.0, 8.0)).expand(4.0),
+                        theme::cr(10),
+                        egui::Color32::from_black_alpha(110),
+                    ),
                     egui::Shape::rect_filled(r, theme::cr(7), theme::mix(theme::LCD_INK, egui::Color32::BLACK, 0.5)),
                     egui::Shape::rect_filled(r.shrink(theme::OUTLINE_W), theme::cr(5), theme::LCD),
                 ]),
@@ -1094,9 +1106,10 @@ impl LyraApp {
         let pat = self.ui.pattern.min(self.project.patterns.len() - 1);
         let open = |i: usize| i == 0 || self.bottom_open;
         let order = [self.key_area, 1 - self.key_area.min(1)];
-        let Some(i) = order.into_iter().find(|&i| {
-            open(i) && self.areas[i].editor == Editor::PianoRoll && self.areas[i].piano.typing()
-        }) else {
+        let Some(i) = order
+            .into_iter()
+            .find(|&i| open(i) && self.areas[i].editor == Editor::PianoRoll && self.areas[i].piano.typing())
+        else {
             return;
         };
         self.areas[i].piano.typing_key(on, key, &mut self.project, &mut self.history, pat, ch);
@@ -1261,6 +1274,10 @@ fn pattern_position(p: &Project, pat: usize, playhead: f64, song_mode: bool) -> 
 
 /// The bottom area's panel id while it shows `editor` (one per editor, so each
 /// keeps its own height).
+/// The seam between docked panels: one gap (`lyra_kit::gap`), as a margin.
+const GAP: i8 = lyra_kit::gap::GAP as i8;
+const GAP_F: f32 = lyra_kit::gap::GAP;
+
 fn bottom_panel_id(editor: Editor) -> Id {
     Id::new("area-bottom").with(editor.name())
 }
@@ -1268,34 +1285,51 @@ fn bottom_panel_id(editor: Editor) -> Id {
 /// A folded side panel: a thin strip with an arrow; click it to unfold.
 /// The folded bottom area: a thin strip along the bottom with an arrow; click it to unfold.
 fn folded_bottom(ctx: &egui::Context, open: &mut bool) {
-    let frame = egui::Frame::default().fill(theme::PANEL);
-    egui::TopBottomPanel::bottom("bottom-folded").resizable(false).exact_height(14.0).frame(frame).show(ctx, |ui| {
-        let r = ui.max_rect();
-        let resp = ui.interact(r, Id::new("bottom-folded").with("unfold"), egui::Sense::click());
-        let c = r.center();
-        let ink = if resp.hovered() { theme::TEXT } else { theme::TEXT_DIM };
-        let pts = vec![c + egui::vec2(-4.0, 1.5), c + egui::vec2(0.0, -2.5), c + egui::vec2(4.0, 1.5)];
-        ui.painter().add(egui::Shape::line(pts, theme::stroke(1.5, ink)));
-        if resp.hint("Unfold the bottom area  (F5)").clicked() {
-            *open = true;
-        }
-    });
+    let frame = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { top: GAP, ..Margin::ZERO });
+    egui::TopBottomPanel::bottom("bottom-folded")
+        .show_separator_line(false)
+        .resizable(false)
+        .exact_height(14.0)
+        .frame(frame)
+        .show(ctx, |ui| {
+            let r = ui.max_rect();
+            let resp = ui.interact(r, Id::new("bottom-folded").with("unfold"), egui::Sense::click());
+            let c = r.center();
+            let ink = if resp.hovered() { theme::TEXT } else { theme::TEXT_DIM };
+            let pts = vec![c + egui::vec2(-4.0, 1.5), c + egui::vec2(0.0, -2.5), c + egui::vec2(4.0, 1.5)];
+            ui.painter().add(egui::Shape::line(pts, theme::stroke(1.5, ink)));
+            if resp.hint("Unfold the bottom area  (F5)").clicked() {
+                *open = true;
+            }
+        });
 }
 
 fn folded_strip(ctx: &egui::Context, id: &'static str, left: bool, hint: &str, open: &mut bool) {
-    let panel = if left { egui::SidePanel::left(id) } else { egui::SidePanel::right(id) };
-    panel.resizable(false).exact_width(14.0).frame(egui::Frame::default().fill(theme::PANEL)).show(ctx, |ui| {
-        let r = ui.max_rect();
-        let resp = ui.interact(r, Id::new(id).with("unfold"), egui::Sense::click());
-        let c = egui::pos2(r.center().x, r.top() + 20.0);
-        let ink = if resp.hovered() { theme::TEXT } else { theme::TEXT_DIM };
-        let d = if left { 1.0 } else { -1.0 }; // the arrow points to where the panel unfolds
-        let pts = vec![c + egui::vec2(-1.5 * d, -4.0), c + egui::vec2(2.5 * d, 0.0), c + egui::vec2(-1.5 * d, 4.0)];
-        ui.painter().add(egui::Shape::line(pts, theme::stroke(1.5, ink)));
-        if resp.hint(hint).clicked() {
-            *open = true;
-        }
-    });
+    let panel = if left {
+        egui::SidePanel::left(id).show_separator_line(false)
+    } else {
+        egui::SidePanel::right(id).show_separator_line(false)
+    };
+    panel
+        .resizable(false)
+        .exact_width(14.0)
+        .frame(egui::Frame::default().fill(theme::PANEL).outer_margin(if left {
+            Margin { right: GAP, ..Margin::ZERO }
+        } else {
+            Margin { left: GAP, ..Margin::ZERO }
+        }))
+        .show(ctx, |ui| {
+            let r = ui.max_rect();
+            let resp = ui.interact(r, Id::new(id).with("unfold"), egui::Sense::click());
+            let c = egui::pos2(r.center().x, r.top() + 20.0);
+            let ink = if resp.hovered() { theme::TEXT } else { theme::TEXT_DIM };
+            let d = if left { 1.0 } else { -1.0 }; // the arrow points to where the panel unfolds
+            let pts = vec![c + egui::vec2(-1.5 * d, -4.0), c + egui::vec2(2.5 * d, 0.0), c + egui::vec2(-1.5 * d, 4.0)];
+            ui.painter().add(egui::Shape::line(pts, theme::stroke(1.5, ink)));
+            if resp.hint(hint).clicked() {
+                *open = true;
+            }
+        });
 }
 
 impl eframe::App for LyraApp {
@@ -1309,6 +1343,10 @@ impl eframe::App for LyraApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Gap borders: the window is the frame. Paint it in the ground first;
+        // every panel stops one gap short of its neighbour, and those gaps
+        // are the seams (nobody draws a line between panels).
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(ctx.screen_rect(), 0.0, theme::GROUND);
         self.read_engine();
         self.housekeeping(ctx);
         self.poll_export(ctx);
@@ -1335,10 +1373,10 @@ impl eframe::App for LyraApp {
 
         // ── Top bar ──
         egui::TopBottomPanel::top("transport")
+            .show_separator_line(false)
             .exact_height(theme::m().toolbar_h)
-            .frame(egui::Frame::default().fill(theme::TOOLBAR).inner_margin(Margin::ZERO))
+            .frame(egui::Frame::default().fill(theme::TOOLBAR).outer_margin(Margin { bottom: GAP, ..Margin::ZERO }))
             .show(ctx, |ui| {
-                let bar = ui.max_rect();
                 let octave = self.keyboard.octave;
                 transport::show(
                     ui,
@@ -1350,9 +1388,6 @@ impl eframe::App for LyraApp {
                     octave,
                     &mut actions,
                 );
-                // A dark rule along the bottom edge sets the toolbar off from the workspace.
-                let rule = egui::Rect::from_min_max(egui::pos2(bar.left(), bar.bottom() - 2.0), bar.max);
-                ui.painter().rect_filled(rule, cr(0), egui::Color32::from_rgb(0x0b, 0x0b, 0x0b));
             });
 
         self.status_bar(ctx, &mut actions);
@@ -1469,17 +1504,19 @@ impl LyraApp {
         // brings its own if it wants any (timelines run edge to edge).
         let panel = egui::Frame::default().fill(theme::PANEL).inner_margin(Margin::ZERO);
         // Side panels: the header runs edge to edge, the content keeps a margin.
-        let side = egui::Frame::default().fill(theme::PANEL);
+        let side_l = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { right: GAP, ..Margin::ZERO });
+        let side_r = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { left: GAP, ..Margin::ZERO });
         let inside = egui::Frame::default().inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 8 });
 
         // ── Browser ──
         if self.ui.show_browser {
             // (Clicking the browser leaves keyboard focus where it was.)
             let r = egui::SidePanel::left("browser")
+                .show_separator_line(false)
                 .resizable(true)
                 .default_width(230.0)
                 .width_range(160.0..=480.0)
-                .frame(side)
+                .frame(side_l)
                 .show(ctx, |ui| {
                     let tabs = [LeftTab::Files, LeftTab::Instruments, LeftTab::Effects];
                     let chosen = tabs.iter().position(|&t| t == self.ui.left_tab).unwrap_or(0);
@@ -1507,10 +1544,11 @@ impl LyraApp {
         // ── Plugin rack (right) ──
         if self.ui.show_plugins {
             let r = egui::SidePanel::right("plugins")
+                .show_separator_line(false)
                 .resizable(true)
                 .default_width(300.0)
                 .width_range(220.0..=520.0)
-                .frame(side)
+                .frame(side_r)
                 .show(ctx, |ui| {
                     // Tabs: the project's racks. (The browser on the left is the library.)
                     let tabs = [RightTab::Patterns, RightTab::Plugins, RightTab::Audio, RightTab::Automation];
@@ -1629,10 +1667,11 @@ impl LyraApp {
             folded_bottom(ctx, &mut self.bottom_open);
         }
         let r = egui::TopBottomPanel::bottom(bottom_panel_id(editor))
+            .show_separator_line(false)
             .resizable(true)
             .default_height(default_h)
             .height_range(160.0..=(avail - 160.0).max(160.0))
-            .frame(panel)
+            .frame(panel.outer_margin(Margin { top: GAP, ..Margin::ZERO }))
             .show_animated(ctx, self.bottom_open, |ui| self.area_ui(1, ui, playing, playhead, actions));
         self.area_rects[1] = r.map(|r| r.response.rect).filter(|_| self.bottom_open);
         let r =
@@ -1643,9 +1682,9 @@ impl LyraApp {
         let right = ctx.data(|d| d.get_temp::<egui::Rect>(Id::new("seam-right")));
         let bottom = self.area_rects[1];
         let seams = [
-            left.map(|r| (r.right(), r.y_range(), true)),
-            right.map(|r| (r.left(), r.y_range(), true)),
-            bottom.map(|r| (r.top(), r.x_range(), false)),
+            left.map(|r| (r.right() - GAP_F * 0.5, r.y_range(), true)),
+            right.map(|r| (r.left() + GAP_F * 0.5, r.y_range(), true)),
+            bottom.map(|r| (r.top() + GAP_F * 0.5, r.x_range(), false)),
         ];
         seam_grips(ctx, seams);
     }
@@ -1685,7 +1724,8 @@ impl LyraApp {
             });
             // The header's bottom edge: an engraved line in the ground colour,
             // edge to edge; the editor starts right under it.
-            let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::OUTLINE_W), egui::Sense::hover());
+            let (line, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::OUTLINE_W), egui::Sense::hover());
             ui.painter().rect_filled(line, theme::cr(0), theme::GROUND);
             // The editor gets the rest of the area exactly (no item spacing above it).
             let rest = ui.available_rect_before_wrap();
@@ -1745,7 +1785,12 @@ impl LyraApp {
             .fill(theme::PANEL)
             .stroke(theme::stroke(theme::OUTLINE_W, theme::outline_of(theme::PANEL)))
             .corner_radius(cr(5))
-            .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 10, spread: 1, color: egui::Color32::from_black_alpha(90) })
+            .shadow(egui::epaint::Shadow {
+                offset: [0, 4],
+                blur: 10,
+                spread: 1,
+                color: egui::Color32::from_black_alpha(90),
+            })
             .inner_margin(Margin::same(8));
 
         // Default spots (first open only): instrument editor top-right, effect below it.
@@ -1819,7 +1864,7 @@ impl LyraApp {
 
     fn status_bar(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let items = self.context_items();
-        egui::TopBottomPanel::bottom("status")
+        egui::TopBottomPanel::bottom("status").show_separator_line(false)
             .exact_height(theme::m().text_small + 12.0)
             .frame(egui::Frame::default().fill(theme::TOOLBAR).inner_margin(Margin::symmetric(8, 0)))
             .show(ctx, |ui| {
@@ -1946,9 +1991,17 @@ fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(f32, 
     let dragging = ctx.input(|i| i.pointer.primary_down());
     let resizing = matches!(
         ctx.output(|o| o.cursor_icon),
-        egui::CursorIcon::ResizeHorizontal | egui::CursorIcon::ResizeColumn | egui::CursorIcon::ResizeVertical | egui::CursorIcon::ResizeRow
+        egui::CursorIcon::ResizeHorizontal
+            | egui::CursorIcon::ResizeColumn
+            | egui::CursorIcon::ResizeVertical
+            | egui::CursorIcon::ResizeRow
     );
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::new("seam-grips")));
+    // Not while a window, menu or hint is under the mouse.
+    if ctx.layer_id_at(pos).is_some_and(|l| l.order != egui::Order::Background) {
+        return;
+    }
+    // On the panels' own layer, after them: any window covers it.
+    let painter = ctx.layer_painter(egui::LayerId::background());
     for (at, span, vertical) in seams.into_iter().flatten() {
         let (d, along) = if vertical { (pos.x - at, pos.y) } else { (pos.y - at, pos.x) };
         let near = d.abs() <= 8.0 && span.contains(along);
@@ -1961,4 +2014,3 @@ fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(f32, 
         theme::outlined(&painter, r, 3.0, theme::PLATE);
     }
 }
-
