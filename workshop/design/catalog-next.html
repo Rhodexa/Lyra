@@ -548,26 +548,30 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
    through the gaps IS every line: seams, plate edges, tab edges. The docked
    panels already work this way (2 px ground seams); this takes it inward.   */
 :root{--gap:2px}
-.gb{display:grid;gap:var(--gap);background:var(--ground);padding:var(--gap)}
-.gb>*{background:var(--surface);min-width:0}
+/* Three parts, nothing else:
+   .gb  FRAME   – the ground colour, padding = gap (the outer lines), gap between children. One per panel; never nested.
+   .gg  GROUP   – transparent, only lays children out with the same gap (rows, columns, plate grids, tab rows).
+   .gs  SURFACE – a borderless leaf. Plates, headers, tabs, content are all surfaces.                       */
+.gb{display:grid;gap:var(--gap);padding:var(--gap);background:var(--ground);align-content:start}
+.gg{display:grid;gap:var(--gap);min-width:0}
+.gg.gg-row{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.gs{background:var(--surface);min-width:0;position:relative}
 .gb-hdr{display:flex;align-items:center;gap:var(--gap-in);padding:4px}
 .gb-hdr .grow{flex:1}
-/* plates: borderless surfaces in a gapped grid, a tag in each one's corner */
-.gb-plates{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:var(--gap);background:var(--ground)}
-.gb-plates>*{background:var(--surface);min-width:0}
-.gb-pl{position:relative;padding:30px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.gb-pl{padding:30px 12px 12px;display:flex;flex-direction:column;gap:8px}
 .gb-pl .pt{position:absolute;top:0;left:0;padding:4px 8px 4px 7px;background:var(--ground);border-radius:0 0 5px 0;
   font:var(--btn-fw) 11px/1 var(--btn-font);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
 .gb-pl .fields{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.gb-strip{display:flex;align-items:center;gap:var(--gap-in);padding:4px 8px;min-height:var(--s);font-size:13px;color:var(--ink-dim)}
 .gb-wave{min-height:150px;background-color:var(--sunken)!important;
   background-image:linear-gradient(transparent 49.5%,#3a3a3a 49.5%,#3a3a3a 50.5%,transparent 50.5%)}
-/* tabs: borderless cells in a gapped row on the frame's colour; the chosen one
-   is the surface and reaches down over the gap into the content */
-.gb-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--gap);background:var(--ground)!important}
-.gb-tab{height:var(--s);display:flex;align-items:center;justify-content:center;padding:0 4px;cursor:pointer;background:var(--tab-off);color:var(--ink-dim);
+/* tabs: a .gg.row of surfaces; no height on the tab itself, the row track sets it, so the chosen tab's
+   negative margin STRETCHES it down over the gap and it becomes one shape with the surface below */
+.gb-tabs{grid-auto-rows:var(--s)}
+.gb-tab{display:flex;align-items:center;justify-content:center;padding:0 4px;cursor:pointer;background:var(--tab-off);color:var(--ink-dim);
   font:var(--btn-fw) 12px/1 var(--btn-font);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}
 .gb-tab:hover{background:#262626;color:var(--ink)}
-.gb-tab.on{background:var(--surface);color:var(--ink);margin-bottom:calc(var(--gap) * -1);position:relative;z-index:1}
+.gb-tab.on{background:var(--surface);color:var(--ink);margin-bottom:calc(var(--gap) * -1);padding-bottom:var(--gap);z-index:1}
 .gb-cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
 /* earlier drafts, kept only for the comparison row */
 .flat1{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 15px;border-radius:4px;background:#3b3b3b;box-shadow:inset 0 0 0 1px #1c1c1c;color:#969696;font:500 12px system-ui}
@@ -1932,43 +1936,40 @@ function lightGrid(cur, onPick, row) {
   $('#drop-src').append(h('div', 'caps', null, 'Samples (drag one)'), src); $('#drop-src .caps').style.marginBottom = '6px';
 })();
 // ── construction: gap borders ──
-function gbTabs(labels, chosen, body) {
-  const frame = h('div', 'gb'); frame.style.padding = '0';
-  const row = h('div', 'gb-tabs', frame);
-  const content = h('div', '', frame); body(content);
-  const tabs = labels.map((l, i) => { const t = h('div', 'gb-tab' + (i === chosen ? ' on' : ''), row, l); t.title = l;
+// tabs are a row of surfaces inside whatever frame/group they sit in; returns [row, select]
+function gbTabRow(parent, labels, chosen) {
+  const row = h('div', 'gg gg-row gb-tabs', parent);
+  const tabs = labels.map((l, i) => { const t = h('div', 'gs gb-tab' + (i === chosen ? ' on' : ''), row, l); t.title = l;
     t.onclick = () => tabs.forEach((x, k) => x.classList.toggle('on', k === i)); return t; });
-  return frame;
+  return row;
 }
-function gbPlate(title, fields) { const p = h('div', 'gb-pl'); h('div', 'pt', p, title); const fs = h('div', 'fields', p); fields.forEach(f => fs.append(f)); return p; }
+function gbPlate(parent, title, fields) { const p = h('div', 'gs gb-pl', parent); h('div', 'pt', p, title); const fs = h('div', 'fields', p); fields.forEach(f => fs.append(f)); return p; }
 (() => {
   const S = 'S';
-  // the audio-clip editor, built only from surfaces on the ground
+  // the audio-clip editor: ONE frame; header, tabs, strip, plates and wave are all surfaces in it
   const ed = h('div', 'gb'); $('#gb-editor').append(ed);
-  const hd = h('div', 'gb-hdr', ed);
+  const hd = h('div', 'gs gb-hdr', ed);
   hd.append(dropdown(S, [['Audio clip', 'wave'], ['Arrangement', 'arr']], 0, {width: '140px', lcd: true}), dropdown(S, [['voice_sample_10'], ['kick_round']], 0, {width: '150px', lcd: true, names: true}));
   h('span', 'grow', hd); hd.append(button(S, 'Reverse'), button(S, 'play', {push: true}));
-  const tabbed = gbTabs(['Editor', 'Recorder'], 0, c => {
-    c.style.background = 'var(--ground)';
-    const pl = h('div', 'gb-plates', c);
-    pl.append(gbPlate('This clip', [field('Gain', numPicker('lcd', S, {value: -6, min: -60, max: 12, dec: 1, unit: 'dB', signed: true})), field('Loop', button(S, 'Off'))]));
-    pl.append(gbPlate('Fades', [field('In', numPicker('lcd', S, {value: 0.01, min: 0, max: 10, dec: 2, unit: 's', place: .01})), field('Shape', dropdown(S, [['Smooth'], ['Linear']], 0, {width: '96px', lcd: true}))]));
-    h('div', 'gb-wave', pl);
-  });
-  tabbed.style.padding = '0'; ed.append(tabbed);
+  gbTabRow(ed, ['Editor', 'Recorder'], 0);
+  const strip = h('div', 'gs gb-strip', ed); strip.append(button(S, 'play', {push: true})); h('span', '', strip, '0:00.000 / 0:02.418 · 48 kHz · mono');
+  const pl = h('div', 'gg', ed); pl.style.gridTemplateColumns = 'auto auto minmax(0,1fr)';
+  gbPlate(pl, 'This clip', [field('Gain', numPicker('lcd', S, {value: -6, min: -60, max: 12, dec: 1, unit: 'dB', signed: true})), field('Loop', button(S, 'Off'))]);
+  gbPlate(pl, 'Fades', [field('In', numPicker('lcd', S, {value: 0.01, min: 0, max: 10, dec: 2, unit: 's', place: .01})), field('Shape', dropdown(S, [['Smooth'], ['Linear']], 0, {width: '96px', lcd: true}))]);
+  h('div', 'gs gb-wave', pl);
   // today's engraved + tag, for comparison
   editor($('#gb-old'), 'S', 0);
   // tabs: a docked panel and an editor's own
   const td = $('#gb-tabs-demo');
   const left = h('div', '', td); h('div', 'caps', left, 'Left panel').style.marginBottom = '6px';
-  const lp = gbTabs(['Files', 'Instruments', 'Effects'], 0, c => { c.style.cssText = 'height:120px;padding:8px;color:var(--ink-dim);font-size:13px'; c.textContent = 'Lyra · Starter Kit · Your library…'; });
-  lp.style.maxWidth = '300px'; left.append(lp);
+  const lp = h('div', 'gb', left); lp.style.maxWidth = '300px';
+  gbTabRow(lp, ['Files', 'Instruments', 'Effects'], 0);
+  const lc = h('div', 'gs', lp); lc.style.cssText = 'height:120px;padding:8px;color:var(--ink-dim);font-size:13px'; lc.textContent = 'Lyra · Starter Kit · Your library…';
   const inner = h('div', '', td); h('div', 'caps', inner, 'Inside an editor, under its header').style.marginBottom = '6px';
-  const e2 = h('div', 'gb'); inner.append(e2);
-  const hd2 = h('div', 'gb-hdr', e2); hd2.append(dropdown(S, [['Audio clip', 'wave']], 0, {width: '140px', lcd: true})); h('span', 'grow', hd2);
-  const t2 = gbTabs(['Editor', 'Recorder'], 1, c => { c.style.cssText = 'height:84px;padding:8px;color:var(--ink-dim);font-size:13px'; c.textContent = 'The tabs hang from the header by the same gap: no hack, no missing top edge.'; });
-  t2.style.padding = '0'; e2.append(t2);
-  document.querySelectorAll('.btn').forEach(x => x.style.getPropertyValue('--mid') || setLight(x, light));
+  const e2 = h('div', 'gb', inner);
+  const hd2 = h('div', 'gs gb-hdr', e2); hd2.append(dropdown(S, [['Audio clip', 'wave']], 0, {width: '140px', lcd: true})); h('span', 'grow', hd2);
+  gbTabRow(e2, ['Editor', 'Recorder'], 1);
+  const c2 = h('div', 'gs', e2); c2.style.cssText = 'height:84px;padding:8px;color:var(--ink-dim);font-size:13px'; c2.textContent = 'Header, tabs and content are siblings in one frame: every edge is the same 2 px of ground.';
 })();
 </script>
 </body>
