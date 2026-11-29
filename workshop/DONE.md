@@ -3,6 +3,9 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**Library previews (2026-11-29)**
+- [x] *(Rhodexa)* ! Preview playback in the library had no way to stop it. *→ Stop, Space, or clicking the playing row again; the row's light goes out when the sound ends (f0d2075).*
+
 **Piano roll (2026-11-29)**
 - [x] *(from chat, 2026-11-26)* The playhead in Lyra's eye colours, with a head triangle twice as wide. *→ gold (`theme::GOLD`), ±10 px, in every editor: one painter, `timeline::paint_playhead` (175289a).*
 

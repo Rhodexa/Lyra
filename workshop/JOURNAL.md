@@ -20,7 +20,7 @@ no marks would default to not urgent or 'coding teams judges'
 - [ ] *(from chat, 2026-11-28)* Testing dialogue, I had to add my library of dialogue lines to the global library by hand before I could use it. A project's own sounds should be reachable without that.
 - [ ] ! Sampler is incomplete. Let's finish a proper sampler
 - [ ] ! Tooltip flashes when the library is playing a preview
-- [ ] ! Preview playback in library has no way to stop it (Should stop all sounds on Stop key)
+  *(Claude, 2026-11-29: I couldn't make it flash with scripted input. The hint hides while the button is down and fades back 0.4 s after; is that the flash, or does it blink over and over while the sound plays? Which hint: the sample's, or another one?)*
 - [ ] Warn quietly about overlaping clips on arranger (a quiet number showing how many clips are **HIDDEN** bahind another??)
 - [ ] ! Cursor position preview on the viewport bar thumbnail
 - [ ] Tap BPM
