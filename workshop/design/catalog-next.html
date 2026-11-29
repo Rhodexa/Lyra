@@ -572,6 +572,8 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
   font:var(--btn-fw) 12px/1 var(--btn-font);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}
 .gb-tab:hover{background:#262626;color:var(--ink)}
 .gb-tab.on{background:var(--surface);color:var(--ink);margin-bottom:calc(var(--gap) * -1);padding-bottom:var(--gap);z-index:1}
+/* the plain alternative: chosen = lighter cell, no reach over the gap */
+.gb-plain .gb-tab.on{margin-bottom:0;padding-bottom:0}
 .gb-cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
 /* earlier drafts, kept only for the comparison row */
 .flat1{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 15px;border-radius:4px;background:#3b3b3b;box-shadow:inset 0 0 0 1px #1c1c1c;color:#969696;font:500 12px system-ui}
@@ -796,9 +798,10 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
 </div>
 
 <!-- ═════════════════════════ CONSTRUCTION: GAP BORDERS ═════════════════════════ -->
-<h2 id="gap-borders">Construction: gap borders <span class="draft">DRAFT 1 · REPLACES ENGRAVED + TAG</span></h2>
+<h2 id="gap-borders">Construction: gap borders <span class="draft">DRAFT 2 · REPLACES ENGRAVED + TAG</span></h2>
 <p><b>Nobody draws lines.</b> A container is painted in the line colour (the ground); its children are <b>borderless surfaces</b> laid out with a 2 px gap; the ground showing through the gaps <i>is</i> every line: the seams, the plates' edges, the tabs' edges. One rule instead of each widget drawing (and dodging) its own outlines, so the lines are always exactly one gap wide and can't double up. The docked panels already work this way; this takes it inside. (Also called faux borders, or background-bleed borders.) <b>Plates</b>: borderless surfaces in a gapped grid, a tag in each one's corner. <b>Tabs</b>: borderless cells in a gapped row; the chosen one is the surface and reaches down over the gap into the content (the margin trick), so it flows in on any surface.</p>
-<div class="card">
+<div class="card" id="gb-card">
+  <label class="caps" style="display:inline-flex;gap:6px;align-items:center;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="gb-plain-t"> Plain tabs (no merge)</label>
   <div class="gb-cmp">
     <div><div class="caps" style="margin-bottom:6px">Gap borders (draft): the audio-clip editor</div><div id="gb-editor"></div></div>
     <div><div class="caps" style="margin-bottom:6px">Today: engraved + tag (lines drawn per plate)</div><div class="area p4" id="gb-old"></div></div>
@@ -1957,6 +1960,7 @@ function gbPlate(parent, title, fields) { const p = h('div', 'gs gb-pl', parent)
   gbPlate(pl, 'This clip', [field('Gain', numPicker('lcd', S, {value: -6, min: -60, max: 12, dec: 1, unit: 'dB', signed: true})), field('Loop', button(S, 'Off'))]);
   gbPlate(pl, 'Fades', [field('In', numPicker('lcd', S, {value: 0.01, min: 0, max: 10, dec: 2, unit: 's', place: .01})), field('Shape', dropdown(S, [['Smooth'], ['Linear']], 0, {width: '96px', lcd: true}))]);
   h('div', 'gs gb-wave', pl);
+  $('#gb-plain-t').onchange = e => $('#gb-card').classList.toggle('gb-plain', e.target.checked);
   // today's engraved + tag, for comparison
   editor($('#gb-old'), 'S', 0);
   // tabs: a docked panel and an editor's own
