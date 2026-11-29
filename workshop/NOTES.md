@@ -35,3 +35,10 @@ to matter, it goes back into JOURNAL.md as friction or a wish.
   - The Ratio knob is continuous (FM Bell needs 5.19). The editor could snap to common ratios unless Alt is held.
 
 - [ ] *(Gap borders, 2026-11-28; for the editor sessions)* The piano roll and the arrangement are laid out by `timeline::Frame` now (the layout block at the top of their `show`). Paint a cell's content with `ui.painter_at(frame.<cell>)`; nothing draws outside its cell any more. Left over: the arrangement's track headers still draw their own row lines (they could be surfaces one gap apart); at tick 0 the playhead's triangle is half clipped by the time cell (it used to spill onto the keys): the playhead redesign should hang its head inside.
+
+- [ ] *(engine profiling, 2026-11-29)* How to measure: `lyra --profile song.lyra [--block N] [--paced]` (block times against their budget, where the time goes per instrument and mixer track, allocations on the audio thread) and `LYRA_AUDIO_LOG=1 lyra` (live: callback size, underruns, worst load each second). First numbers, 128-frame blocks (2.67 ms), CPU on the low-power profile:
+  - Muffins flat out: average 12%, 99.9th 19%, worst 26%. Paced: average 31%, 99.9th 49%, worst 56%. Live (LYRA_AUDIO_LOG): worst load 40–64% each second, 88% right after starting, no underrun in 25 s.
+  - Dawnbreaker flat out: average 17%, 99.9th 28%; Octavia Chords 21% and Lead Octavia 16% of all time, Chrysalis Choir 14%, then a reverb on each of 14 inserts (~1.6–2.6% each).
+  - Rare single-block spikes to ~100% in a first run didn't repeat: the system, or memory touched for the first time, not a code path.
+  - Only Octavia allocates while playing (8 and 6 times over Dawnbreaker).
+

@@ -122,6 +122,22 @@ Spec: [specs/piano-roll.md](specs/piano-roll.md).
 
 ### Engine and plugins
 
+**Performance first** (measured 2026-11-29 with `lyra --profile`, see
+workshop/NOTES.md): Dawnbreaker and Muffins underrun live although a flat-out
+render needs only 12–17% of each block. Paced like a sound card, on the
+low-power profile, the same blocks take 31% on average and up to ~56%;
+Octavia is a third of Dawnbreaker's time, a reverb per insert another fifth.
+
+- [ ] A real-time priority for the audio thread (through rtkit, like other
+      Linux audio apps): today it's a normal thread that anything can delay.
+- [ ] Find the hot spots inside the plugins with a sampling profiler
+      (Octavia, Chrysalis, Reverb first) and make them cheaper.
+- [ ] Octavia allocates on the audio thread now and then (8 and 6 times in a
+      song): the audio thread must never allocate.
+- [ ] Instruments in parallel: channels are independent until the mixer, and
+      the engine uses one core of sixteen.
+- [ ] Sends (in "Audio for pictures") also save CPU: one reverb instead of one per insert.
+
 - [ ] MIDI keyboard input (hardware).
 - [ ] Mod wheel, pitch bend and sustain reach the synths (Fluttersine has them unwired).
 - [ ] Editors can see the transport (`Host::playing()`, `Host::position()`): Octavia's LOG could print song time.
