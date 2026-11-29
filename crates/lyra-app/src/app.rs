@@ -1276,7 +1276,9 @@ fn pattern_position(p: &Project, pat: usize, playhead: f64, song_mode: bool) -> 
 /// keeps its own height).
 /// The seam between docked panels: one gap (`lyra_kit::gap`), as a margin.
 const GAP: i8 = lyra_kit::gap::GAP as i8;
-const GAP_F: f32 = lyra_kit::gap::GAP;
+/// A seam you can drag is a grip: a wider gap.
+const GRIP: i8 = lyra_kit::gap::GRIP as i8;
+const GRIP_F: f32 = lyra_kit::gap::GRIP;
 
 fn bottom_panel_id(editor: Editor) -> Id {
     Id::new("area-bottom").with(editor.name())
@@ -1504,8 +1506,8 @@ impl LyraApp {
         // brings its own if it wants any (timelines run edge to edge).
         let panel = egui::Frame::default().fill(theme::PANEL).inner_margin(Margin::ZERO);
         // Side panels: the header runs edge to edge, the content keeps a margin.
-        let side_l = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { right: GAP, ..Margin::ZERO });
-        let side_r = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { left: GAP, ..Margin::ZERO });
+        let side_l = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { right: GRIP, ..Margin::ZERO });
+        let side_r = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { left: GRIP, ..Margin::ZERO });
         let inside = egui::Frame::default().inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 8 });
 
         // ── Browser ──
@@ -1671,7 +1673,7 @@ impl LyraApp {
             .resizable(true)
             .default_height(default_h)
             .height_range(160.0..=(avail - 160.0).max(160.0))
-            .frame(panel.outer_margin(Margin { top: GAP, ..Margin::ZERO }))
+            .frame(panel.outer_margin(Margin { top: GRIP, ..Margin::ZERO }))
             .show_animated(ctx, self.bottom_open, |ui| self.area_ui(1, ui, playing, playhead, actions));
         self.area_rects[1] = r.map(|r| r.response.rect).filter(|_| self.bottom_open);
         let r =
@@ -1683,9 +1685,9 @@ impl LyraApp {
         let bottom = self.area_rects[1];
         let seams = [
             // Each panel's rect includes its gap (its outer margin).
-            left.map(|r| (egui::Rect::from_x_y_ranges(r.right() - GAP_F..=r.right(), r.y_range()), true)),
-            right.map(|r| (egui::Rect::from_x_y_ranges(r.left()..=r.left() + GAP_F, r.y_range()), true)),
-            bottom.map(|r| (egui::Rect::from_x_y_ranges(r.x_range(), r.top()..=r.top() + GAP_F), false)),
+            left.map(|r| (egui::Rect::from_x_y_ranges(r.right() - GRIP_F..=r.right(), r.y_range()), true)),
+            right.map(|r| (egui::Rect::from_x_y_ranges(r.left()..=r.left() + GRIP_F, r.y_range()), true)),
+            bottom.map(|r| (egui::Rect::from_x_y_ranges(r.x_range(), r.top()..=r.top() + GRIP_F), false)),
         ];
         seam_grips(ctx, seams);
     }
@@ -1984,14 +1986,13 @@ pub fn on_panel_edge(ctx: &egui::Context) -> bool {
     })
 }
 
-/// The splitter grip (gap borders): the seams between the docked panels are
-/// gaps, and the grip *is* the gap. Resizing works as egui does it (its grab
-/// zone straddles the gap); while the mouse is on a seam, or drags it, the
-/// gap lights up along its whole length. Painted through a painter clipped
-/// to the gap itself, so it can never show over a panel. Each seam: the gap's
-/// rect, and whether it's vertical.
+/// The docked panels' grips (catalog-next, grips B): each resizable seam is
+/// a grip cell (`widgets::gap_grip`). Resizing works as egui does it (its grab
+/// zone straddles the cell); the cell shows its faint mark always, and lights
+/// while the mouse is on it or drags it, unless a window is under the mouse.
+/// Each seam: the cell's rect, and whether it's vertical.
 fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(egui::Rect, bool)>>) {
-    let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) else { return };
+    let pos = ctx.input(|i| i.pointer.latest_pos());
     let dragging = ctx.input(|i| i.pointer.primary_down());
     let resizing = matches!(
         ctx.output(|o| o.cursor_icon),
@@ -2000,16 +2001,16 @@ fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(egui:
             | egui::CursorIcon::ResizeVertical
             | egui::CursorIcon::ResizeRow
     );
-    // Not while a window, menu or hint is under the mouse.
-    if ctx.layer_id_at(pos).is_some_and(|l| l.order != egui::Order::Background) {
-        return;
-    }
+    let covered = pos.is_some_and(|p| ctx.layer_id_at(p).is_some_and(|l| l.order != egui::Order::Background));
     let reach = ctx.style().interaction.resize_grab_radius_side;
     for (gap, vertical) in seams.into_iter().flatten() {
         let zone = if vertical { gap.expand2(egui::vec2(reach, 0.0)) } else { gap.expand2(egui::vec2(0.0, reach)) };
-        if !(zone.contains(pos) && (resizing || !dragging)) {
-            continue;
-        }
-        crate::widgets::gap_grip(ctx, egui::LayerId::background(), gap, dragging);
+        let on = !covered && pos.is_some_and(|p| zone.contains(p)) && (resizing || !dragging);
+        let state = match (on, dragging) {
+            (false, _) => crate::widgets::Grip::Idle,
+            (true, false) => crate::widgets::Grip::Hot,
+            (true, true) => crate::widgets::Grip::Dragged,
+        };
+        crate::widgets::gap_grip(ctx, egui::LayerId::background(), gap, state);
     }
 }

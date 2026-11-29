@@ -26,6 +26,10 @@ use egui::{pos2, Color32, Painter, Rect};
 /// The gap: one line, in points.
 pub const GAP: f32 = 2.0;
 
+/// A seam you can drag (catalog: grips B): a wider gap, a grid cell of its
+/// own, with a faint mark in its middle.
+pub const GRIP: f32 = 6.0;
+
 /// A frame: `outer` painted in the line colour; children go in `inner`.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {

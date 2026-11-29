@@ -475,7 +475,7 @@ impl PianoRoll {
         let (rect, _resp) = ui.allocate_exact_size(size, Sense::hover());
         // The frame (gap borders): overview, ruler + grid, keys, the bar, the
         // velocity lane; one gap apart. The lane keeps a few rows of grid above it.
-        let fixed = m.overview_h + m.ruler_h + 2.0 * lyra_kit::gap::GAP;
+        let fixed = m.overview_h + m.ruler_h + lyra_kit::gap::GAP + lyra_kit::gap::GRIP;
         let lane_max = (rect.height() - fixed - 4.0 * self.row_h).max(LANE_MIN);
         self.lane_h = self.lane_h.clamp(LANE_MIN, lane_max);
         let frame = timeline::Frame::layout(rect, m.keys_w, Some(self.lane_h));
@@ -765,11 +765,14 @@ impl PianoRoll {
                 lane.circle_filled(end, 3.0, theme::TEXT);
             }
         }
-        if on_seam {
-            // The splitter grip: the gap itself lights (the same one as the panels' seams).
-            if let Some(gap) = frame.lane_gap {
-                widgets::gap_grip(ui.ctx(), ui.layer_id(), gap, matches!(self.drag, Drag::Lane { .. }));
-            }
+        // The lane's grip (the same one as the panels' seams).
+        if let Some(gap) = frame.lane_gap {
+            let state = match (on_seam, matches!(self.drag, Drag::Lane { .. })) {
+                (_, true) => widgets::Grip::Dragged,
+                (true, false) => widgets::Grip::Hot,
+                (false, false) => widgets::Grip::Idle,
+            };
+            widgets::gap_grip(ui.ctx(), ui.layer_id(), gap, state);
         }
     }
 

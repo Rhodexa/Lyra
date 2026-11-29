@@ -1235,14 +1235,35 @@ pub fn plate_tag(ui: &Ui, plate: Rect, title: &str) -> f32 {
     r.height()
 }
 
-/// The splitter grip (catalog-next, gap borders): the grip *is* the gap.
-/// Lights `gap` along its whole length (plate grey; dim ink while
-/// `dragging`), through a painter clipped to the gap, so it can never show
+/// How a grip is being used.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Grip {
+    Idle,
+    Hot,
+    Dragged,
+}
+
+/// The splitter grip (catalog-next, grips B): a resizable seam is a wider
+/// gap (`gap::GRIP`), a grid cell of its own, with a faint mark in its middle;
+/// under the mouse the cell darkens a little and the mark runs its whole
+/// length. Painted through a painter clipped to the gap, so it can never show
 /// over what's on either side. Every resizable seam uses this one: the docked
 /// panels' and any editor's own (the piano roll's lane).
-pub fn gap_grip(ctx: &egui::Context, layer: egui::LayerId, gap: Rect, dragging: bool) {
-    let lit = if dragging { theme::INK_DIM } else { theme::PLATE };
-    ctx.layer_painter(layer).with_clip_rect(gap).rect_filled(gap, 0.0, lit);
+pub fn gap_grip(ctx: &egui::Context, layer: egui::LayerId, gap: Rect, state: Grip) {
+    let p = ctx.layer_painter(layer).with_clip_rect(gap);
+    let vertical = gap.height() > gap.width();
+    let along = if vertical { gap.height() } else { gap.width() };
+    let long = if state == Grip::Idle { 28.0_f32.min(along) } else { along };
+    let mark = if vertical { vec2(2.0, long) } else { vec2(long, 2.0) };
+    if state != Grip::Idle {
+        p.rect_filled(gap, 0.0, TAB_OFF);
+    }
+    let ink = match state {
+        Grip::Idle => Color32::from_rgb(0x3a, 0x3a, 0x3a),
+        Grip::Hot => theme::INK_DIM,
+        Grip::Dragged => theme::INK,
+    };
+    p.rect_filled(Rect::from_center_size(gap.center(), mark), cr(1), ink);
 }
 
 /// A field's label (catalog-next, settled): small caps above its control.
