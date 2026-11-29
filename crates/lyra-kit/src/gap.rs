@@ -28,7 +28,7 @@ pub const GAP: f32 = 2.0;
 
 /// The gap between the window's main panels (toolbar, side panels, the two
 /// areas): a thicker seam than the gaps inside a panel. Two levels only.
-pub const PANEL_GAP: f32 = 6.0;
+pub const PANEL_GAP: f32 = 4.0;
 
 /// A frame: `outer` painted in the line colour; children go in `inner`.
 #[derive(Clone, Copy, Debug)]
