@@ -764,7 +764,7 @@ impl AudioEditor {
     }
 }
 
-/// A plate of knobs on a two-column grid: `knobs` = (parameter, (column, row)),
+/// A plate of knobs on a grid (as many even columns as they use): `knobs` = (parameter, (column, row)),
 /// `vals` their values in the same order.
 #[allow(clippy::too_many_arguments)]
 fn knob_plate(
@@ -779,7 +779,9 @@ fn knob_plate(
     let m = theme::m();
     ui.painter().rect_filled(area, cr(0), theme::PANEL);
     let top = area.top() + widgets::plate_tag(ui, area, title) + 8.0;
-    let cell = vec2(area.width() * 0.5, m.knob_large + 2.0 * m.text_small + 12.0);
+    // As many even columns as the knobs use, so a lone knob sits centred.
+    let cols = knobs.iter().map(|&(_, (c, _))| c + 1).max().unwrap_or(1);
+    let cell = vec2(area.width() / cols as f32, m.knob_large + 2.0 * m.text_small + 12.0);
     let mut edit = PlateEdit { checkpoint: false, change: None };
     for (k, &(info, (col, row))) in knobs.iter().enumerate() {
         let r = Rect::from_min_size(pos2(area.left() + col as f32 * cell.x, top + row as f32 * cell.y), cell);

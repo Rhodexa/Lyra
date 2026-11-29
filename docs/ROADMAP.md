@@ -60,13 +60,22 @@ views built from them:
       in the ground colour holding borderless surfaces one gap apart; nobody draws lines. The tool is
       `lyra_kit::gap`; tabs, panel headers, plate tags and the audio editor use it. Next: the other views that
       still draw their own lines (area header line, mixer, piano roll lanes, rack, dialogs).
+- [ ] **Layout tools instead of hand placement.** ~116 hand-placed offsets in `lyra-app` (rect edge ± a number);
+      worst: mixer (18, no flex), recorder plate (`y += row`), playlist track headers, app.rs. Move them to
+      `flex` / `gap`. (Drawing coordinates inside timelines and widget internals are fine.)
+- [ ] Side panels inside editors are resizable: a grip on the gap between the audio editor's plates and its
+      waveform (the same grip as the docked panels' seams).
+- [ ] The arrangement's track-name column: as wide as the longest name (up to a limit), on gap borders, with
+      its own grip.
+- [ ] Cramped buttons: `LYRA_CRAMPED=1` logs and outlines them. Today only "Wait for sound" (15 px short; the
+      recorder's session).
 - [ ] Reaching both areas and their editors easily, now that the toolbar only opens panels.
 - [ ] Transport: play, stop, record, loop, and how they sit together.
 - [ ] The BPM control (tap tempo? time signature?).
 - [ ] Master volume with its meter.
 - [ ] Oscilloscope / spectrum analyser.
 - [ ] The light picker (channels have no colour picking yet).
-- [ ] The playhead in Lyra's eye colours, its head twice as wide.
+- [ ] The playhead in Lyra's eye colours (not the VFD mint), its head about twice as wide and squarer, more stylish: design it in the catalog first.
 - [ ] The instrument window's top bar in the plate language; rename "Lyra FM" to Fluttersine (one word in `lyra-dsp`).
 - Deferred, not rejected: rounded docked panels (content must stay off the corners);
   the colour chip beside the LED doubling the track's colour.

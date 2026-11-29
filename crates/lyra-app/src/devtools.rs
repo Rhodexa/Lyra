@@ -12,6 +12,7 @@
 //! | `LYRA_SELECT=n` | select channel n on launch (what `editor` and `piano` show; read in `app.rs`) |
 //! | `LYRA_BUFFER=n` | audio ring size in frames (see `audio.rs`) |
 //! | `LYRA_AUDIO_PANIC_AFTER=n` | panic inside the audio callback after n callbacks, once (tests crash recovery; add `LYRA_AUDIO_PANIC_ALWAYS=1` to test the crash-loop guard) |
+//! | `LYRA_CRAMPED=1` | log each button whose legend has less room than it needs (once per legend) and outline it in red |
 //! | `LYRA_SCRIPT="…"` | synthetic input, one step per frame (see below) |
 //!
 //! Script steps, separated by `;`: `wait N` (frames), `move X Y` (points),
@@ -189,4 +190,26 @@ fn write_png(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<
     enc.set_compression(png::Compression::High);
     let mut writer = enc.write_header().map_err(std::io::Error::other)?;
     writer.write_image_data(&rgba).map_err(std::io::Error::other)
+}
+
+/// `LYRA_CRAMPED=1`: a button legend `legend_w` wide in `r` without its side
+/// room (a third of the height each side, the catalog's padding) gets logged
+/// once and outlined in red, so cramped buttons show up in screenshots.
+pub fn check_cramped(p: &egui::Painter, r: egui::Rect, text: &str, legend_w: f32) {
+    use std::sync::{Mutex, OnceLock};
+    static ON: OnceLock<bool> = OnceLock::new();
+    static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    if !*ON.get_or_init(|| std::env::var("LYRA_CRAMPED").is_ok_and(|v| !v.is_empty() && v != "0")) {
+        return;
+    }
+    let need = legend_w + r.height() * 2.0 / 3.0;
+    if need <= r.width() {
+        return;
+    }
+    p.rect_stroke(r, 0.0, egui::Stroke::new(1.5_f32, egui::Color32::RED), egui::StrokeKind::Inside);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.iter().any(|s| s == text) {
+        seen.push(text.to_string());
+        eprintln!("cramped button: {text:?} needs {need:.0} px, has {:.0} ({:.0} short)", r.width(), need - r.width());
+    }
 }

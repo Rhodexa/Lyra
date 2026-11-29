@@ -819,6 +819,7 @@ pub fn panel_header(
 ) -> (Option<usize>, bool) {
     let h = theme::m().control_h;
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h + gap::GAP), Sense::hover());
+    ui.painter().rect_filled(r, cr(0), theme::GROUND); // the frame: every gap in the row
     let [fold, rest] = if fold_on_left {
         crate::flex::row(r, [Px(h), Grow(1.0)], gap::GAP)
     } else {
@@ -969,6 +970,7 @@ fn paint_legend(ui: &Ui, r: Rect, legend: Legend, ink: Color32, body: Color32, b
         }
         Legend::Text(t) => {
             let g = legend_galley(ui, t, legend_size(r.height()), bold, ink);
+            crate::devtools::check_cramped(p, r, t, g.size().x);
             p.with_clip_rect(r.shrink(theme::OUTLINE_W)).galley(r.center() - g.size() * 0.5, g, ink);
         }
     }
