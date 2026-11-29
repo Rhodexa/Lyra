@@ -1413,7 +1413,9 @@ fn is_edit(a: Action) -> bool {
     )
 }
 
-/// The playhead expressed inside pattern `pat`.
+/// The playhead expressed inside pattern `pat`: in song mode, only while a
+/// clip of it is under the playhead (counting where the clip starts inside
+/// the pattern, its `offset`); None while the pattern isn't sounding.
 fn pattern_position(p: &Project, pat: usize, playhead: f64, song_mode: bool) -> Option<f64> {
     if !song_mode {
         return Some(playhead);
@@ -1423,7 +1425,7 @@ fn pattern_position(p: &Project, pat: usize, playhead: f64, song_mode: bool) -> 
     p.clips
         .iter()
         .find(|c| c.pattern() == Some(pattern.id) && (c.start as f64..c.end() as f64).contains(&playhead))
-        .map(|c| (playhead - c.start as f64) % loop_len)
+        .map(|c| (playhead - c.start as f64 + c.offset as f64) % loop_len)
 }
 
 /// The bottom area's panel id while it shows `editor` (one per editor, so each
@@ -1920,7 +1922,9 @@ impl LyraApp {
                         area.piano.frame_notes(p.patterns[pat].notes(ch_id));
                         area.framed = Some((pat, ch_id));
                     }
-                    let (tick, sounding) = (local.unwrap_or(playhead), playing && local.is_some());
+                    // A pattern that isn't sounding gets no moving playhead: its
+                    // marker rests at its start.
+                    let (tick, sounding) = (local.unwrap_or(0.0), playing && local.is_some());
                     area.piano.show(ui, p, h, pat, ch, tick, sounding, &live_keys, actions);
                 }
                 Editor::PianoRoll => {
@@ -2204,5 +2208,27 @@ fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(egui:
             (true, true) => crate::widgets::Grip::Dragged,
         };
         crate::widgets::gap_grip(ctx, egui::LayerId::background(), gap, state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lyra_model::{Clip, TICKS_PER_BAR};
+
+    #[test]
+    fn the_pattern_playhead_follows_its_clip_and_rests_when_it_isnt_playing() {
+        let mut p = Project::default();
+        let pat = p.add_pattern(); // one bar
+        let id = p.patterns[pat].id;
+        let mut clip = Clip::of_pattern(id, 0, 4 * TICKS_PER_BAR, 2 * TICKS_PER_BAR);
+        clip.offset = 96; // the clip starts on the pattern's beat 2
+        p.add_clip(clip);
+        let at = |tick: u32| pattern_position(&p, pat, tick as f64, true);
+        assert_eq!(at(4 * TICKS_PER_BAR), Some(96.0), "starts where the clip starts inside the pattern");
+        assert_eq!(at(4 * TICKS_PER_BAR + TICKS_PER_BAR - 96), Some(0.0), "and wraps round");
+        assert_eq!(at(0), None, "not sounding before the clip");
+        assert_eq!(at(6 * TICKS_PER_BAR), None, "nor after it");
+        assert_eq!(pattern_position(&p, pat, 50.0, false), Some(50.0), "pattern mode: the playhead itself");
     }
 }
