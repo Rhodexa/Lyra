@@ -267,9 +267,17 @@ fn file_row(ui: &mut Ui, file: &Path, indent: f32, p: &mut Project, h: &mut Hist
         egui::DragAndDrop::set_payload(ui.ctx(), SampleDrag(name.clone()));
     }
     let resp = resp.hint(format!(
-        "{}\nClick: hear it · double-click: new sampler · drag: onto the plugin rack, or onto a track",
+        "{}\nClick: hear it · double-click or right-click: new sampler · drag: onto the plugin rack, an instrument, or a track",
         file.display()
     ));
+    // Right-click: the same as the double-click, where a newcomer looks for it.
+    if crate::widgets::context_drawer(ui, &resp, ("browser-sample", name.clone()), 180.0, || {
+        vec![crate::widgets::DropRow::text("New sampler")]
+    })
+    .is_some()
+    {
+        add_sampler(p, h, st, &name);
+    }
     if resp.clicked() {
         if double_click(ui, "browser-last-sample-click", name.clone()) {
             add_sampler(p, h, st, &name);

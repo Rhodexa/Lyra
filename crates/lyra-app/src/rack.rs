@@ -18,10 +18,10 @@
 //!   click it to open the piano roll.
 
 use crate::app::{Focus, UiState};
-use crate::widgets::Hint;
 use crate::areas::Editor;
 use crate::theme::{self, cr, stroke};
 use crate::widgets;
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Response, Sense, StrokeKind, Ui};
 use lyra_model::{History, Project, DEFAULT_KEY, TICKS_PER_STEP};
 use lyra_plugin::{Curve, ParamInfo};
@@ -222,7 +222,12 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState, pla
             h.checkpoint(p);
             p.patterns[pat].min_length = new_len;
         }
-        let resp = widgets::button(ui, widgets::Legend::Text("+ INSTRUMENT"), None, "Add an instrument at the end of the rack");
+        let resp = widgets::button(
+            ui,
+            widgets::Legend::Text("+ INSTRUMENT"),
+            None,
+            "Add an instrument at the end of the rack",
+        );
         instrument_drawer(ui, &resp, "add-instrument-steps", p, h, st, None);
     });
     if steps {
@@ -351,6 +356,14 @@ fn row(
         // A sample dropped on the name: this instrument becomes a sampler playing it.
         let dragging_sample = egui::DragAndDrop::has_payload_of_type::<crate::browser::SampleDrag>(ui.ctx());
         let drop_here = dragging_sample && ui.rect_contains_pointer(rect);
+        if drop_here {
+            let name = &p.channels[ci].name;
+            st.drop_hint = Some(if p.channels[ci].instrument == "lyra.sampler" {
+                format!("{name} plays this instead")
+            } else {
+                format!("{name} becomes a sampler")
+            });
+        }
         if drop_here && ui.input(|i| i.pointer.any_released()) {
             if let Some(drag) = egui::DragAndDrop::take_payload::<crate::browser::SampleDrag>(ui.ctx()) {
                 h.checkpoint(p);
@@ -446,7 +459,12 @@ fn row(
         let mut insert = p.channels[ci].mixer;
         let inserts = p.mixer.len().saturating_sub(1);
         let rows: Vec<_> = (0..=inserts)
-            .map(|t| widgets::DropRow { label: widgets::insert_label(t), icon: None, detail: p.mixer[t].name.clone(), ..Default::default() })
+            .map(|t| widgets::DropRow {
+                label: widgets::insert_label(t),
+                icon: None,
+                detail: p.mixer[t].name.clone(),
+                ..Default::default()
+            })
             .collect();
         let (mut resp, picked) =
             widgets::dropdown_compact(ui, ("insert", ci), vec2(m.step_h, m.step_h), &rows, insert, 200.0);

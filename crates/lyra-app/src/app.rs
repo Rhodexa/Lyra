@@ -90,6 +90,9 @@ pub struct UiState {
     pub pool_selection: Vec<lyra_model::PatternId>,
     /// The mouse is over the Patterns tab this frame (Delete goes there).
     pub pool_hovered: bool,
+    /// What dropping the dragged sound here would do ("New sampler"), set
+    /// by the drop target under the mouse; the drag ghost shows it.
+    pub drop_hint: Option<String>,
     /// "Open this audio clip in the audio-clip editor" (a double-click).
     pub open_audio: Option<lyra_model::AudioId>,
     /// The current automation (the automation editor shows it), and "open
@@ -141,6 +144,7 @@ impl Default for UiState {
             stop_preview: false,
             pool_selection: Vec::new(),
             pool_hovered: false,
+            drop_hint: None,
             add_folder: false,
             show_browser: true,
             mixer_selected: 1,
@@ -1201,9 +1205,19 @@ impl LyraApp {
             if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
                 let layer = egui::LayerId::new(egui::Order::Tooltip, Id::new("sample-drag"));
                 let painter = ctx.layer_painter(layer);
-                let text = crate::samples::display_name(&drag.0);
-                let galley = painter.layout_no_wrap(text, theme::read(13.0), theme::INK);
-                let r = egui::Rect::from_min_size(pos + egui::vec2(14.0, 8.0), galley.size() + egui::vec2(20.0, 12.0));
+                // The sound's name, then what a drop right here would do.
+                let mut job = egui::text::LayoutJob::default();
+                let fmt = |color| egui::TextFormat { font_id: theme::read(13.0), color, ..Default::default() };
+                job.append(&crate::samples::display_name(&drag.0), 0.0, fmt(theme::INK));
+                if let Some(hint) = self.ui.drop_hint.take() {
+                    job.append(&hint, 12.0, fmt(theme::GOLD));
+                }
+                let galley = painter.layout_job(job);
+                let size = galley.size() + egui::vec2(20.0, 12.0);
+                // Right of the mouse, or left of it near the window's right edge.
+                let screen = ctx.screen_rect();
+                let x = if pos.x + 14.0 + size.x > screen.right() - 4.0 { pos.x - 14.0 - size.x } else { pos.x + 14.0 };
+                let r = egui::Rect::from_min_size(egui::pos2(x.max(screen.left() + 4.0), pos.y + 8.0), size);
                 // The settled drag ghost: a plate with its outline.
                 theme::outlined(&painter, r, theme::CORNER, theme::PLATE);
                 painter.galley(r.min + egui::vec2(10.0, 6.0), galley, theme::INK);
@@ -1782,8 +1796,15 @@ impl LyraApp {
                         }
                     });
                     // A sample dropped anywhere else on the plugin rack: a new sampler for it.
+                    // While one is dragged over it, the rack lights up and says so.
                     let released = ui.input(|i| i.pointer.any_released());
-                    if self.ui.right_tab == RightTab::Plugins && released && ui.rect_contains_pointer(ui.max_rect()) {
+                    let over = ui.rect_contains_pointer(ui.max_rect());
+                    let dragging = egui::DragAndDrop::has_payload_of_type::<crate::browser::SampleDrag>(ui.ctx());
+                    if self.ui.right_tab == RightTab::Plugins && dragging && over && self.ui.drop_hint.is_none() {
+                        self.ui.drop_hint = Some("New sampler".into());
+                        ui.painter().rect_filled(ui.max_rect(), cr(0), theme::L_MINT.mid.gamma_multiply(0.06));
+                    }
+                    if self.ui.right_tab == RightTab::Plugins && released && over {
                         if let Some(drag) = egui::DragAndDrop::take_payload::<crate::browser::SampleDrag>(ui.ctx()) {
                             crate::browser::add_sampler(&mut self.project, &mut self.history, &mut self.ui, &drag.0);
                         }
