@@ -13,7 +13,7 @@ no marks would default to not urgent or 'coding teams judges'
 ## Friction
 *Things that feel wrong, slow, confusing, ugly, or make you stop playing.*
 // - [ ] ? bug or missing?
-- [ ] ! Sampler is incomplete. Let's finish a proper sampler
+- [ ] Sampler: next, loop points and zooming in on the start (giving it a sound and trimming the start are done, 2026-11-29)
 - [ ] ! Tooltip flashes when the library is playing a preview
   *(2026-11-29: not reproduced with scripted input. Rhodexa saw it at the very bottom of the library, at low opacity, while a preview played; maybe not the tooltip. Deferred until seen again.)*
 - [ ] Tap BPM

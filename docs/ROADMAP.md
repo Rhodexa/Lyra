@@ -31,22 +31,14 @@ starts warm.
    (offset, rests when silent), the playhead in the overview bar and `F` to
    find it, "+n" for buried clips, deleting many patterns. Left for later:
    `~` insert / remove time (slide everything after the playhead).
-4. **The Sampler you can actually give a sound to** (Rhodexa, 2026-11-29:
-   the essential part is that you can't tell how to put a sound in it; keep
-   it simple, no picker, no dialog). Two of the ways in exist but are
-   hidden: a sound dropped on the plugin rack adds a sampler, dropped on an
-   instrument's name it becomes a sampler playing it (or swaps its sound).
-   - Show them: while a sound is dragged, the rack and each name light up
-     as drop targets, saying what a drop will do.
-   - The sampler's own editor crate on `lyra-kit` (`plugins/sampler/editor`)
-     shows its sound: the waveform fills it; empty, it says "Drop a sound
-     here"; a sound dropped on it links or replaces (the host side exists:
-     `Host::sample` / `set_sample` / `load_sample`).
-   - In the browser, a plain "New sampler" on a sound (right-click drawer
-     and the context bar), the same as the double-click, for newcomers.
-   - Then the waveform view borrowed from the audio editor (same look,
-     same handles): trim the start, so a late drum hit lands on the beat;
-     then loop points and the rest as they earn their place.
+4. ~~**The Sampler you can actually give a sound to**~~ first part done
+   2026-11-29: dragged sounds say where they'll land, New sampler on
+   right-click, the sampler's window shows its sound (drop one on it) and
+   its start is a handle on the waveform. Built Lyra-side (a sound panel in
+   the instrument window), not as a plugin editor: the sound belongs to the
+   channel and the waveform code is the app's. Next: zoom on the waveform
+   (ms-precise trims on long sounds), end and loop points, then the rest
+   (loop modes, envelope, filter, glide) as they earn their place.
 5. **Transport and reaching things**: tap BPM on the BPM LCD, then the
    journal wish *reaching both areas and their editors*, with the toolbar
    idea (F1/F2/F4).

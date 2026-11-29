@@ -3,6 +3,10 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**The Sampler, first part (2026-11-29)**
+- [x] *(Rhodexa)* ! It wasn't possible, or intuitive, to give a sampler something to sample. *→ a dragged sound says where it will land ("New sampler", "Kick becomes a sampler", "plays this instead") and the rack lights up (796594b); right-click a sound: New sampler (796594b); the sampler's window shows its sound, or "Drop a sound here", and takes a dropped one (f202b3c).*
+- [x] *(Rhodexa)* Trim the start for percussion correction, like the audio editor. *→ the gold handle on the sampler's waveform is its Start: drag it (f202b3c).*
+
 **The arrangement (2026-11-29)**
 - [x] *(Rhodexa)* A pattern not on the timeline (or not playing yet) showed a playhead running from its start; a clip starting mid-pattern showed it from 0. *→ two causes: the clip's offset was ignored, and a silent pattern fell back to the song's playhead; now it follows its clip, or rests at the start (302782c).*
 - [x] *(Rhodexa)* ! Playhead position in the viewport bar. *→ a thin gold line in the overview bar of the arrangement and piano roll; `F` slides the view to the playhead (5935438).*
