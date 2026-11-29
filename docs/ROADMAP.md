@@ -13,6 +13,47 @@ steps, Octavia's integration leftovers, were folded in here.)
 
 ## The plan
 
+### Next sessions (planned 2026-11-29)
+
+The `!` items from the journal, grouped so each session stays in one space.
+Root causes were looked up in the code first; files are named so a session
+starts warm.
+
+1. **The library's preview** (`browser.rs`, `app.rs`, engine `Preview`).
+   The app never sends `Command::StopPreview`, and `previewing` is never
+   cleared, so a preview can't be stopped and its row stays lit forever.
+   Stop (button or key) silences it; clicking the playing row again stops
+   it; the row lights only while it sounds. Then the hint that flashes
+   while a preview plays (`widgets::Hint`: its hover timer restarts if a
+   frame skips the hint). Then *a project's own sounds in the browser*
+   (its `audio/` folder as a section above the library).
+2. **Dialogs that don't freeze Lyra** (`files.rs`, 7 `rfd` calls, all
+   blocking on the UI thread). Run them off the UI thread (rfd's async
+   dialog or a thread + channel), with Lyra dimmed and showing *busy* while
+   one is open. Start in the open project's folder, else the last folder
+   used, not `~/Music/Lyra` every time. The Starter Kit's build-time path
+   can go along (same file).
+3. **The arrangement's honesty** (`app.rs` `pattern_position`, `timeline.rs`,
+   `playlist.rs`, `pool.rs`).
+   - The pattern playhead bug has two causes: `pattern_position` ignores
+     the clip's `offset`, and when the pattern isn't playing the editor
+     falls back to the *song* playhead (`local.unwrap_or(playhead)`). Fix:
+     add the offset; draw no moving playhead when the pattern isn't sounding.
+   - The playhead in the overview bar (the miniature above the ruler).
+   - A quiet count of clips hidden behind others.
+   - Select many patterns in the pool, delete from the context bar
+     (today the pool only has *Clone*).
+   - `~` Insert / remove time: slide everything after the playhead.
+4. **The Sampler, finished**: its own spec first (see the questions in the
+   journal), then the engine, then an editor crate on `lyra-kit` with a
+   waveform you drag the points on. Probably 2–3 sessions.
+5. **Transport and reaching things**: tap BPM on the BPM LCD, then the
+   journal wish *reaching both areas and their editors*, with the toolbar
+   idea (F1/F2/F4).
+
+After these, back to the areas below in their order.
+
+
 ### Audio for pictures: Lyra's original job
 
 Editing dialogue and sound effects for an animation, end to end.
@@ -41,15 +82,18 @@ Editing dialogue and sound effects for an animation, end to end.
 
 ### Trust: things a newcomer hits first
 
-- [ ] ! Opening or saving freezes the window (the file dialog runs on the UI
+- [ ] ! Opening or saving freezes the window (session 2) (the file dialog runs on the UI
       thread, so the desktop thinks Lyra hung).
 - [ ] An audio page: output device, buffer size, a test tone (today only the
       system default and `LYRA_BUFFER`).
-- [ ] Dialogs always open in `~/Music`.
+- [ ] Dialogs always open in `~/Music` (session 2).
 - [ ] A pattern that isn't on the timeline, or a clip that doesn't start at the
-      pattern's tick 0, shows its playhead from the pattern's start.
-- [ ] Delete many patterns at once.
+      pattern's tick 0, shows its playhead from the pattern's start (session 3).
+- [ ] Delete many patterns at once (session 3).
 - [ ] The Starter Kit's path is fixed at build time: a packaged binary would lose it.
+- [ ] Library previews can't be stopped, and the hint flashes while one plays (session 1).
+- [ ] Configurable chrome colours (the accent mint and gold): idea from 2026-11-29,
+      needs `L_MINT`/`L_AMBER` to become runtime theme values. Not soon.
 
 ### UI: pass two and the areas
 
@@ -80,7 +124,6 @@ views built from them:
 - [ ] Master volume with its meter.
 - [ ] Oscilloscope / spectrum analyser.
 - [ ] The light picker (channels have no colour picking yet).
-- [ ] The playhead in Lyra's eye colours (not the VFD mint), its head about twice as wide and squarer, more stylish: design it in the catalog first.
 - [ ] The instrument window's top bar in the plate language; rename "Lyra FM" to Fluttersine (one word in `lyra-dsp`).
 - Deferred, not rejected: rounded docked panels (content must stay off the corners);
   the colour chip beside the LED doubling the track's colour.
