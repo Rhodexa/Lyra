@@ -375,6 +375,63 @@ pub struct Listen {
     pub gain: f32,
 }
 
+/// Where the audio thread's time goes (`lyra --profile`): the sequencer
+/// (events, automation, look-ahead), each instrument, the audio clips, each
+/// mixer track (its effects and mixing), and the rest (preview, master).
+/// Measured only when asked for: the live engine never looks at a clock.
+#[derive(Default, Clone)]
+pub struct Profile {
+    pub sequencer: Stage,
+    pub channels: Vec<Stage>,
+    pub audio: Stage,
+    pub tracks: Vec<Stage>,
+    pub rest: Stage,
+}
+
+/// One stage's time: in total, its slowest slice, how many slices, and how
+/// many memory allocations it made (there should be none: the audio thread
+/// must never allocate).
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Stage {
+    pub total_ns: u64,
+    pub max_ns: u64,
+    pub calls: u64,
+    pub allocs: u64,
+}
+
+impl Stage {
+    fn add(&mut self, (ns, allocs): (u64, u64)) {
+        self.total_ns += ns;
+        self.max_ns = self.max_ns.max(ns);
+        self.calls += 1;
+        self.allocs += allocs;
+    }
+}
+
+/// Allocations counted so far, if something counts them: the app's
+/// allocator adds to this while profiling (see `lyra --profile`).
+pub static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+
+/// A stopwatch for the profile: time and allocations since the last lap.
+struct Clock {
+    at: std::time::Instant,
+    allocs: u64,
+}
+
+/// (nanoseconds, allocations) since the last lap; (0, 0) when not measuring.
+fn lap(clock: &mut Option<Clock>) -> (u64, u64) {
+    match clock {
+        Some(c) => {
+            let now = std::time::Instant::now();
+            let allocs = ALLOCATIONS.load(Relaxed);
+            let out = (now.duration_since(c.at).as_nanos() as u64, allocs - c.allocs);
+            *c = Clock { at: now, allocs };
+            out
+        }
+        None => (0, 0),
+    }
+}
+
 /// One mixer track's effects, in order. Built and activated on the UI thread,
 /// then swapped into the engine whole (the old chain comes back as trash).
 pub struct FxChain {
@@ -703,6 +760,8 @@ pub struct Engine {
     listen_pos: f64,
     /// (sample offset, choke group, source channel) collected while scheduling.
     chokes: Vec<(u32, u8, usize)>,
+    /// Where the time goes, when measuring (`lyra --profile`); None live.
+    profile: Option<Box<Profile>>,
 }
 
 /// Creates the two halves: the [`Engine`] (move it into the audio callback)
@@ -749,6 +808,7 @@ pub fn create(sample_rate: f32) -> (Engine, EngineHandle) {
         listen: None,
         listen_pos: 0.0,
         chokes: Vec::with_capacity(64),
+        profile: None,
     };
     let handle = EngineHandle { tx, trash: trash_rx, shared, sample_rate, backlog: Default::default() };
     (engine, handle)
@@ -756,6 +816,20 @@ pub fn create(sample_rate: f32) -> (Engine, EngineHandle) {
 
 impl Engine {
     /// Fill an interleaved output buffer (`channels` = 2 for stereo). REAL-TIME.
+    /// Start measuring where the time goes (offline only: it allocates).
+    pub fn start_profile(&mut self) {
+        self.profile = Some(Box::new(Profile {
+            channels: vec![Stage::default(); MAX_CHANNELS],
+            tracks: vec![Stage::default(); MIXER_TRACKS],
+            ..Profile::default()
+        }));
+    }
+
+    /// What was measured since `start_profile`.
+    pub fn profile(&self) -> Option<&Profile> {
+        self.profile.as_deref()
+    }
+
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
         self.drain_commands();
         let frames = out.len() / channels.max(1);
@@ -948,6 +1022,8 @@ impl Engine {
     }
 
     fn render_block(&mut self, n: usize) {
+        let mut clock =
+            self.profile.is_some().then(|| Clock { at: std::time::Instant::now(), allocs: ALLOCATIONS.load(Relaxed) });
         let transport = Transport { tempo: self.tempo, playing: self.playing, position: self.pos };
         // 1. Gather this block's events: live notes first, then the sequencer.
         for (i, ch) in self.channels.iter_mut().enumerate() {
@@ -974,6 +1050,10 @@ impl Engine {
         }
         self.forecast(block_pos, block_laps);
         self.apply_chokes();
+        let ns = lap(&mut clock);
+        if let Some(p) = &mut self.profile {
+            p.sequencer.add(ns);
+        }
 
         // 2. Run every instrument, apply volume/pan, add it into its mixer track.
         for t in &mut self.mixer {
@@ -1024,6 +1104,10 @@ impl Engine {
                 track.buf_r[s] += r;
             }
             raise_peak(&self.shared.peaks[i], peak);
+            let ns = lap(&mut clock);
+            if let Some(p) = &mut self.profile {
+                p.channels[i].add(ns);
+            }
         }
 
         // 2b. Audio clips play straight into their mixer tracks.
@@ -1046,6 +1130,10 @@ impl Engine {
 
         // 2c. A sound played on its own, into its mixer track.
         self.render_listen(n);
+        let ns = lap(&mut clock);
+        if let Some(p) = &mut self.profile {
+            p.audio.add(ns);
+        }
 
         // 3. Mixer: inserts 1..N run their effects, then volume/pan/mute, into
         //    the master (track 0), which runs its own effects last.
@@ -1079,6 +1167,10 @@ impl Engine {
             }
             raise_peak(&self.shared.track_peaks[index * 2], pl);
             raise_peak(&self.shared.track_peaks[index * 2 + 1], pr);
+            let ns = lap(&mut clock);
+            if let Some(p) = &mut self.profile {
+                p.tracks[index].add(ns);
+            }
             if index != 0 {
                 let (head, tail) = self.mixer.split_at_mut(index);
                 let (master, track) = (&mut head[0], &tail[0]);
@@ -1133,6 +1225,10 @@ impl Engine {
         }
         raise_peak(&self.shared.master_peak[0], pl);
         raise_peak(&self.shared.master_peak[1], pr);
+        let ns = lap(&mut clock);
+        if let Some(p) = &mut self.profile {
+            p.rest.add(ns);
+        }
     }
 
     /// Turn the notes that fall inside this block into sample-accurate events.

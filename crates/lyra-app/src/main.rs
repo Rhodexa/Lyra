@@ -39,6 +39,39 @@ mod widgets;
 // The model and engine must agree on what a "step" is.
 const _: () = assert!(lyra_model::TICKS_PER_STEP == lyra_engine::TICKS_PER_STEP);
 
+/// Counts memory allocations while `lyra --profile` runs (see
+/// `lyra_engine::ALLOCATIONS`); otherwise one relaxed load per allocation.
+struct Counting;
+
+static COUNTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// SAFETY: every call goes straight to the system allocator; we only count.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
+            lyra_engine::ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
+            lyra_engine::ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        unsafe { std::alloc::System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// Start counting allocations (the profile only).
+pub fn count_allocations() {
+    COUNTING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn main() -> eframe::Result {
     // `lyra --render song.lyra [out.wav] [--stems dir]`: no window, no sound card.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,6 +81,10 @@ fn main() -> eframe::Result {
     // `lyra --export-data song.lyra [folder]`: MIDI, notes, chords and mix measurements.
     if args.first().is_some_and(|a| a == "--export-data") {
         std::process::exit(report::cli(&args[1..]));
+    }
+    // `lyra --profile song.lyra [--block N]`: where the audio thread's time goes.
+    if args.first().is_some_and(|a| a == "--profile") {
+        std::process::exit(render::profile_cli(&args[1..]));
     }
     // `lyra --install-desktop`: the desktop entry and icon (so Wayland shows Lyra's logo).
     if args.first().is_some_and(|a| a == "--install-desktop") {

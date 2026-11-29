@@ -78,26 +78,7 @@ pub fn render_frames(
     progress: Option<&AtomicU32>,
     mut sink: impl FnMut(&[f32]) -> Result<(), String>,
 ) -> Result<Rendered, String> {
-    let mut p = project.clone();
-    match part {
-        Part::Mix => {}
-        Part::Channel(i) => p.channels.iter_mut().enumerate().for_each(|(j, c)| c.mute = j != i),
-        Part::Audio => p.channels.iter_mut().for_each(|c| c.mute = true),
-    }
-    let (mut engine, mut handle) = lyra_engine::create(SAMPLE_RATE as f32);
-    Bridge::default().sync(&p, Playing::Song, &mut handle, samples);
-    // The engine loops a song at its end; give it room for the tails instead.
-    let mut seq = bridge::compile_song(&p);
-    let song_ticks = seq.length;
-    seq.length = song_ticks + (MAX_TAIL_S / p.seconds_per_tick()) as u32 + TICKS_PER_BAR;
-    handle.send(Command::SetSequence(Box::new(seq)));
-    if matches!(part, Part::Channel(_)) {
-        handle.send(Command::SetAudio(Box::default()));
-    }
-    handle.send(Command::Seek(0.0));
-    handle.send(Command::Play);
-
-    let song_frames = (song_ticks as f64 * p.seconds_per_tick() * SAMPLE_RATE as f64).ceil() as usize;
+    let (mut engine, mut handle, song_frames) = prepare(project, samples, part);
     let max_frames = song_frames + (MAX_TAIL_S * SAMPLE_RATE as f64) as usize;
     let quiet_needed = (QUIET_S * SAMPLE_RATE as f64) as usize;
     let mut buf = vec![0.0f32; BLOCK * 2];
@@ -121,6 +102,154 @@ pub fn render_frames(
         }
     }
     Ok(Rendered { seconds: done as f64 / SAMPLE_RATE as f64, peak })
+}
+
+/// An engine set up to play `part` of the song from the start, offline, and
+/// how many frames the song itself lasts (tails come after).
+fn prepare(
+    project: &Project,
+    samples: &mut Samples,
+    part: Part,
+) -> (lyra_engine::Engine, lyra_engine::EngineHandle, usize) {
+    let mut p = project.clone();
+    match part {
+        Part::Mix => {}
+        Part::Channel(i) => p.channels.iter_mut().enumerate().for_each(|(j, c)| c.mute = j != i),
+        Part::Audio => p.channels.iter_mut().for_each(|c| c.mute = true),
+    }
+    let (engine, mut handle) = lyra_engine::create(SAMPLE_RATE as f32);
+    Bridge::default().sync(&p, Playing::Song, &mut handle, samples);
+    // The engine loops a song at its end; give it room for the tails instead.
+    let mut seq = bridge::compile_song(&p);
+    let song_ticks = seq.length;
+    seq.length = song_ticks + (MAX_TAIL_S / p.seconds_per_tick()) as u32 + TICKS_PER_BAR;
+    handle.send(Command::SetSequence(Box::new(seq)));
+    if matches!(part, Part::Channel(_)) {
+        handle.send(Command::SetAudio(Box::default()));
+    }
+    handle.send(Command::Seek(0.0));
+    handle.send(Command::Play);
+    let song_frames = (song_ticks as f64 * p.seconds_per_tick() * SAMPLE_RATE as f64).ceil() as usize;
+    (engine, handle, song_frames)
+}
+
+/// `lyra --profile song.lyra [--block N] [--paced]`: plays the song through the engine
+/// offline (`--paced`: in real time, resting between blocks like the sound card), `N` frames at a time (128 by default: one slice of the live
+/// 512-frame ring), timing every block against the time it may take, and
+/// says where the time goes. For finding what makes underruns.
+pub fn profile_cli(args: &[String]) -> i32 {
+    let Some(input) = args.first().map(PathBuf::from) else {
+        eprintln!("usage: lyra --profile <project.lyra> [--block N] [--paced]");
+        return 2;
+    };
+    let block: usize = args
+        .iter()
+        .position(|a| a == "--block")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(128)
+        .clamp(16, 4096);
+    let project = match crate::files::load(&input) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("lyra: {e}");
+            return 1;
+        }
+    };
+    let mut samples = Samples::default();
+    let (mut engine, mut handle, song_frames) = prepare(&project, &mut samples, Part::Mix);
+    engine.start_profile();
+    crate::count_allocations(); // single-threaded from here: every count is the engine's
+    let mut buf = vec![0.0f32; block * 2];
+    let mut times: Vec<(f64, usize)> = Vec::with_capacity(song_frames / block + 1); // (µs, first frame)
+                                                                                    // --paced: one block per block's worth of real time, like a sound card,
+                                                                                    // so the CPU rests between blocks as it does live.
+    let paced = args.iter().any(|a| a == "--paced");
+    let start = std::time::Instant::now();
+    let mut done = 0;
+    while done < song_frames {
+        if paced {
+            let due = start + std::time::Duration::from_secs_f64(done as f64 / SAMPLE_RATE as f64);
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+        }
+        let t = std::time::Instant::now();
+        engine.process(&mut buf, 2);
+        times.push((t.elapsed().as_secs_f64() * 1e6, done));
+        handle.collect_garbage();
+        done += block;
+    }
+    let budget = block as f64 / SAMPLE_RATE as f64 * 1e6;
+    let mut sorted: Vec<f64> = times.iter().map(|t| t.0).collect();
+    sorted.sort_by(f64::total_cmp);
+    let pct = |q: f64| sorted[((sorted.len() - 1) as f64 * q) as usize] / budget * 100.0;
+    let total: f64 = sorted.iter().sum();
+    let over = |share: f64| sorted.iter().filter(|t| **t > budget * share).count();
+    let name = crate::files::display_name(Some(&input));
+    println!(
+        "{name}: {:.1} s of song, blocks of {block} frames ({:.2} ms each may take)",
+        song_frames as f64 / SAMPLE_RATE as f64,
+        budget / 1000.0
+    );
+    println!(
+        "  load: average {:.0}%, median {:.0}%, 99th {:.0}%, 99.9th {:.0}%, worst {:.0}%",
+        total / sorted.len() as f64 / budget * 100.0,
+        pct(0.5),
+        pct(0.99),
+        pct(0.999),
+        pct(1.0)
+    );
+    println!(
+        "  blocks over half the budget: {}, over the whole budget: {} (of {})",
+        over(0.5),
+        over(1.0),
+        sorted.len()
+    );
+    // Where in the song the worst blocks are.
+    let mut worst = times.clone();
+    worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let tick_of = |frame: usize| frame as f64 / SAMPLE_RATE as f64 / project.seconds_per_tick();
+    let at = |frame: usize| {
+        let t = tick_of(frame) as u32;
+        format!("bar {}.{}", t / TICKS_PER_BAR + 1, t % TICKS_PER_BAR / (TICKS_PER_BAR / 4) + 1)
+    };
+    let list: Vec<String> =
+        worst.iter().take(6).map(|(us, f)| format!("{} {:.0}%", at(*f), us / budget * 100.0)).collect();
+    println!("  slowest blocks: {}", list.join(", "));
+    // Where the time goes.
+    let Some(prof) = engine.profile() else { return 0 };
+    let blocks = sorted.len() as f64;
+    let mut rows: Vec<(String, lyra_engine::Stage)> =
+        vec![("sequencer (events, automation, look-ahead)".into(), prof.sequencer)];
+    for (i, ch) in project.channels.iter().enumerate() {
+        rows.push((format!("{} ({})", ch.name, ch.instrument), prof.channels[i]));
+    }
+    rows.push(("audio clips".into(), prof.audio));
+    for (t, track) in project.mixer.iter().enumerate() {
+        let fx: Vec<&str> =
+            track.effects.iter().filter_map(|e| lyra_catalog::effects::info(&e.effect).map(|i| i.name)).collect();
+        let label = if fx.is_empty() {
+            format!("mixer: {}", track.name)
+        } else {
+            format!("mixer: {} [{}]", track.name, fx.join(", "))
+        };
+        rows.push((label, prof.tracks[t]));
+    }
+    rows.push(("preview, master".into(), prof.rest));
+    let all: u64 = rows.iter().map(|r| r.1.total_ns).sum();
+    rows.sort_by(|a, b| b.1.total_ns.cmp(&a.1.total_ns));
+    println!(
+        "  where the time goes (share · average per block · slowest single slice, as % of a block · allocations):"
+    );
+    for (label, s) in rows.iter().filter(|r| r.1.total_ns as f64 > all as f64 * 0.005 || r.1.allocs > 0) {
+        println!(
+            "    {:5.1}%  {:6.1}%  {:6.1}%  {:7}  {label}",
+            s.total_ns as f64 / all.max(1) as f64 * 100.0,
+            s.total_ns as f64 / 1000.0 / blocks / budget * 100.0,
+            s.max_ns as f64 / 1000.0 / budget * 100.0,
+            s.allocs,
+        );
+    }
+    0
 }
 
 /// One WAV per channel that plays in the song ("03 Bass.wav"), plus

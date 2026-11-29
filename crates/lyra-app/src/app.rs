@@ -180,6 +180,8 @@ pub struct LyraApp {
     audio_error: Option<String>,
     /// Worst recent DSP load (0..1), held briefly so the readout is legible.
     dsp_load: f32,
+    /// `LYRA_AUDIO_LOG=1`: the callback's measurements on stderr, once a second.
+    audio_log: Option<AudioLog>,
     keyboard: Keyboard,
     dev: crate::devtools::DevTools,
     ui: UiState,
@@ -342,6 +344,8 @@ impl LyraApp {
             audio,
             audio_error,
             dsp_load: 0.0,
+            audio_log: std::env::var_os("LYRA_AUDIO_LOG")
+                .map(|_| AudioLog { since: std::time::Instant::now(), worst: 0.0 }),
             keyboard: Keyboard::default(),
             dev,
             ui,
@@ -1119,7 +1123,23 @@ impl LyraApp {
             *shown = new.max(*shown * 0.86);
         }
         if let Some(a) = &self.audio {
-            self.dsp_load = a.stats.take_max_load().max(self.dsp_load * 0.97);
+            let load = a.stats.take_max_load();
+            self.dsp_load = load.max(self.dsp_load * 0.97);
+            // LYRA_AUDIO_LOG=1: once a second, what the callback measured (for profiling).
+            if let Some(log) = &mut self.audio_log {
+                log.worst = log.worst.max(load);
+                if log.since.elapsed().as_secs_f32() >= 1.0 {
+                    let s = &a.stats;
+                    eprintln!(
+                        "audio: {} frames per callback, {} callbacks, {} late in total, worst load {:.0}%",
+                        s.frames.load(Relaxed),
+                        s.callbacks.load(Relaxed),
+                        s.late.load(Relaxed),
+                        log.worst * 100.0
+                    );
+                    *log = AudioLog { since: std::time::Instant::now(), worst: 0.0 };
+                }
+            }
         }
     }
 
@@ -2197,6 +2217,12 @@ impl LyraApp {
                 });
             });
     }
+}
+
+/// The audio log's second so far (see `LYRA_AUDIO_LOG`).
+struct AudioLog {
+    since: std::time::Instant,
+    worst: f32,
 }
 
 /// What's being listened to on its own.
