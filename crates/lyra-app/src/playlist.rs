@@ -43,9 +43,12 @@ use crate::waveform::{self, End};
 use crate::widgets;
 use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, StrokeKind, Ui};
+use lyra_kit::gap;
 use lyra_model::{Audio, Clip, History, Project, Source, TICKS_PER_BAR, TICKS_PER_STEP};
 
-const HEADER_W: f32 = 150.0;
+/// The track-name column: as wide as the longest name needs, within these.
+const HEADER_MIN: f32 = 110.0;
+const HEADER_MAX: f32 = 260.0;
 const BEAT: u32 = TICKS_PER_STEP * 4;
 
 /// What a left press on a clip does.
@@ -458,7 +461,7 @@ impl Playlist {
         // win egui's hit test over the docked panels' resize edges.
         let (rect, _resp) = ui.allocate_exact_size(size, Sense::hover());
         // The frame (gap borders): overview, ruler + grid, track headers, the bar.
-        let frame = timeline::Frame::layout(rect, HEADER_W, None);
+        let frame = timeline::Frame::layout(rect, header_width(ui, p), None);
         let (overview_r, ruler, grid) = (frame.overview, frame.ruler, frame.grid);
         let vbar_lock = match self.drag {
             Drag::VBar(d) => Some(d.span()),
@@ -1303,33 +1306,53 @@ impl Playlist {
         }
     }
 
-    /// Track headers: plates in a rack, a seam apart, each with its round light.
+    /// Track headers (gap borders): one surface per track on the column's
+    /// ground, a gap under each (lined up with the grid's row lines), each
+    /// with its round light and its name, cut with "…" if the column is at
+    /// its widest.
     fn paint_headers(&self, painter: &egui::Painter, v: &View, r: Rect, p: &Project) {
         let m = theme::m();
-        painter.rect_filled(r, cr(0), theme::BG);
-        let clipped = painter.with_clip_rect(r);
+        painter.rect_filled(r, cr(0), theme::GROUND);
         for (t, track) in p.tracks.iter().enumerate() {
             let y = v.y(t);
             if y > r.bottom() || y + v.track_h < r.top() {
                 continue;
             }
-            let plate =
-                Rect::from_min_max(pos2(r.left(), y), pos2(r.right() - theme::SEAM, y + v.track_h - theme::SEAM));
-            clipped.rect_filled(plate, cr(0), theme::PANEL);
+            let plate = Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + v.track_h - gap::GAP));
+            gap::Frame::surface(painter, plate, theme::SURFACE);
             let lit = !track.mute;
             // The track's light takes the colour of what plays on it first.
             let light = p.clips.iter().find(|c| c.track == t).map_or(theme::L_MINT, |c| clip_light(p, c));
-            let led = plate.left_center() + vec2(m.led * 0.5 + 8.0, 0.0);
-            theme::led(&clipped, led, m.led, lit.then_some(light), false);
-            clipped.text(
-                led + vec2(m.led * 0.5 + 8.0, 0.0),
-                Align2::LEFT_CENTER,
-                &track.name,
-                FontId::proportional(m.text),
-                if lit { theme::TEXT } else { theme::TEXT_DIM },
+            let led = plate.left_center() + vec2(HEADER_PAD + m.led * 0.5, 0.0);
+            theme::led(painter, led, m.led, lit.then_some(light), false);
+            let ink = if lit { theme::TEXT } else { theme::TEXT_DIM };
+            let x = led.x + m.led * 0.5 + HEADER_PAD;
+            let mut job = egui::text::LayoutJob::single_section(
+                track.name.clone(),
+                egui::TextFormat { font_id: FontId::proportional(m.text), color: ink, ..Default::default() },
             );
+            job.wrap = egui::text::TextWrapping::truncate_at_width((plate.right() - HEADER_PAD - x).max(0.0));
+            let g = painter.layout_job(job);
+            painter.with_clip_rect(plate).galley(pos2(x, plate.center().y - g.size().y * 0.5), g, ink);
         }
     }
+}
+
+/// The room around a track header's light and name.
+const HEADER_PAD: f32 = 8.0;
+
+/// The track-name column's width: the longest name with its light and
+/// padding, between `HEADER_MIN` and `HEADER_MAX`.
+fn header_width(ui: &Ui, p: &Project) -> f32 {
+    let m = theme::m();
+    let font = FontId::proportional(m.text);
+    let longest = ui.fonts(|f| {
+        p.tracks
+            .iter()
+            .map(|t| f.layout_no_wrap(t.name.clone(), font.clone(), Color32::WHITE).size().x)
+            .fold(0.0, f32::max)
+    });
+    (HEADER_PAD + m.led + HEADER_PAD + longest + HEADER_PAD).clamp(HEADER_MIN, HEADER_MAX)
 }
 
 /// Split clip `i` at song tick `at` (if `at` is inside it): it keeps the part

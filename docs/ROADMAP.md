@@ -59,7 +59,7 @@ views built from them:
 - [ ] **Gap borders everywhere** (catalog: "Construction: gap borders", settled 2026-11-28): panels are a frame
       in the ground colour holding borderless surfaces one gap apart; nobody draws lines. The tool is
       `lyra_kit::gap`; tabs, panel headers, plate tags and the audio editor use it. Next: the other views that
-      still draw their own lines (area header line, mixer, piano roll lanes, rack, dialogs).
+      still draw their own lines (mixer, rack, dialogs; the area header and track headers are done).
       Rule: every panel is a self-contained viewport; it paints only through its own `ui.painter()` (clipped
       to it). `ctx.layer_painter` is for things that float on purpose (drag ghost, drawers, hints) and the
       window's ground. The grip is the gap (lit only inside it).
@@ -68,8 +68,10 @@ views built from them:
       `flex` / `gap`. (Drawing coordinates inside timelines and widget internals are fine.)
 - [ ] Side panels inside editors are resizable: a grip on the gap between the audio editor's plates and its
       waveform (the same grip as the docked panels' seams).
-- [ ] The arrangement's track-name column: as wide as the longest name (up to a limit), on gap borders, with
-      its own grip.
+- [ ] The arrangement's track-name column: a grip to resize it by hand (it sizes itself to the longest name
+      since 2026-11-28, 110–260 px, names cut with "…").
+- [ ] A padding checker (like `LYRA_CRAMPED`): text drawn closer than its padding to its surface's edge
+      (the mixer's long names). Needs text to go through one helper that knows its box.
 - [ ] Cramped buttons: `LYRA_CRAMPED=1` logs and outlines them. Today only "Wait for sound" (15 px short; the
       recorder's session).
 - [ ] Reaching both areas and their editors easily, now that the toolbar only opens panels.

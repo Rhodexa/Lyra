@@ -1503,8 +1503,10 @@ impl LyraApp {
     fn docked(&mut self, ctx: &egui::Context, playing: bool, playhead: f64, actions: &mut Vec<Action>) {
         let m = theme::m();
         // The areas have no padding: the header pads itself, and each editor
-        // brings its own if it wants any (timelines run edge to edge).
-        let panel = egui::Frame::default().fill(theme::PANEL).inner_margin(Margin::ZERO);
+        // brings its own if it wants any (timelines run edge to edge). An area
+        // is a frame (gap borders): the ground, its header and its editor two
+        // surfaces on it (see `area_ui`).
+        let panel = egui::Frame::default().fill(theme::GROUND).inner_margin(Margin::ZERO);
         // Side panels: the header runs edge to edge, the content keeps a margin.
         let side_l =
             egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { right: PANEL_GAP, ..Margin::ZERO });
@@ -1707,9 +1709,13 @@ impl LyraApp {
         let LyraApp { areas, project: p, history: h, ui: st, samples, recorder, .. } = self;
         let area = &mut areas[i];
         ui.push_id(("area", i), |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0; // header, line and editor touch
-            let header = egui::Frame::NONE.inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 6 });
+            ui.spacing_mut().item_spacing.y = 0.0; // header, gap and editor touch
+                                                   // Gap borders: the header is a surface, the editor another, one gap
+                                                   // apart on the area's ground.
+            let header =
+                egui::Frame::NONE.fill(theme::SURFACE).inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 6 });
             header.show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.horizontal(|ui| {
                     areas::picker(ui, area);
@@ -1726,14 +1732,13 @@ impl LyraApp {
                     }
                 });
             });
-            // The header's bottom edge: an engraved line in the ground colour,
-            // edge to edge; the editor starts right under it.
-            let (line, _) =
-                ui.allocate_exact_size(egui::vec2(ui.available_width(), theme::OUTLINE_W), egui::Sense::hover());
-            ui.painter().rect_filled(line, theme::cr(0), theme::GROUND);
-            // The editor gets the rest of the area exactly (no item spacing above it).
+            // The gap: nothing painted, the area's ground shows through.
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), lyra_kit::gap::GAP), egui::Sense::hover());
+            // The editor gets the rest of the area exactly (no item spacing above
+            // it), on its own surface.
             let rest = ui.available_rect_before_wrap();
             ui.allocate_rect(rest, egui::Sense::hover());
+            ui.painter().rect_filled(rest, 0.0, theme::SURFACE);
             let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(rest).layout(*ui.layout()));
             ui.spacing_mut().item_spacing.y = 4.0;
             match area.editor {
