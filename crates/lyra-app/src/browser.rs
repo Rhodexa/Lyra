@@ -341,6 +341,26 @@ pub fn add_sampler(p: &mut Project, h: &mut History, st: &mut UiState, sample: &
     st.show_plugins = true;
 }
 
+/// A sound dropped on channel `ci` (its rack name, its sampler window): the
+/// channel becomes a sampler playing it, or a sampler gets it instead of
+/// its sound. A name that was only the instrument's or the old sound's
+/// follows the new sound. One undo step.
+pub fn give_sample(p: &mut Project, h: &mut History, ci: usize, sample: &str) {
+    h.checkpoint(p);
+    let ch = &mut p.channels[ci];
+    let old_name = ch.sample.as_deref().map(samples::display_name);
+    let generic = lyra_catalog::info(&ch.instrument).map(|i| i.name) == Some(ch.name.as_str())
+        || old_name.as_deref() == Some(ch.name.as_str());
+    if ch.instrument != "lyra.sampler" {
+        ch.instrument = "lyra.sampler".into();
+        ch.params = lyra_catalog::default_params("lyra.sampler");
+    }
+    if generic {
+        ch.name = samples::display_name(sample);
+    }
+    ch.sample = Some(sample.to_string());
+}
+
 fn add_instrument(p: &mut Project, h: &mut History, st: &mut UiState, name: &str, id: &str, params: Vec<f32>) {
     h.checkpoint(p);
     p.add_channel(name, id, params);

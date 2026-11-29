@@ -2031,7 +2031,8 @@ impl LyraApp {
                 .frame(frame)
                 .show(ctx, |ui| {
                     widgets::window_title(ui, &title, &mut open);
-                    editor::show(ui, &mut self.project, &mut self.history, ch, live.clone());
+                    let (samples, hint) = (&mut self.samples, &mut self.ui.drop_hint);
+                    editor::show(ui, &mut self.project, &mut self.history, samples, hint, ch, live.clone());
                 });
             self.ui.show_editor = open;
         }

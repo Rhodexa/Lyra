@@ -366,20 +366,7 @@ fn row(
         }
         if drop_here && ui.input(|i| i.pointer.any_released()) {
             if let Some(drag) = egui::DragAndDrop::take_payload::<crate::browser::SampleDrag>(ui.ctx()) {
-                h.checkpoint(p);
-                let ch = &mut p.channels[ci];
-                // Rename only channels still named after their instrument or old sample.
-                let old_name = ch.sample.as_deref().map(crate::samples::display_name);
-                let generic = lyra_catalog::info(&ch.instrument).map(|i| i.name) == Some(ch.name.as_str())
-                    || old_name.as_deref() == Some(ch.name.as_str());
-                if ch.instrument != "lyra.sampler" {
-                    ch.instrument = "lyra.sampler".into();
-                    ch.params = lyra_catalog::default_params("lyra.sampler");
-                }
-                if generic {
-                    ch.name = crate::samples::display_name(&drag.0);
-                }
-                ch.sample = Some(drag.0.to_string());
+                crate::browser::give_sample(p, h, ci, &drag.0);
                 st.selected = ci;
             }
         }

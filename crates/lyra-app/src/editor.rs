@@ -12,7 +12,16 @@ use lyra_model::{History, Project};
 use lyra_plugin::ParamInfo;
 
 /// `live`: what the plugin is doing right now, if it shares that (see `Bridge::live`).
-pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Option<crate::bridge::Live>) {
+/// `drop_hint`: what dropping a dragged sound here would do (the drag ghost says it).
+pub fn show(
+    ui: &mut Ui,
+    p: &mut Project,
+    h: &mut History,
+    samples: &mut crate::samples::Samples,
+    drop_hint: &mut Option<String>,
+    ch: usize,
+    live: Option<crate::bridge::Live>,
+) {
     let instrument = p.channels[ch].instrument.clone();
     let params = lyra_catalog::params(&instrument);
     let groups = lyra_catalog::groups(&instrument);
@@ -85,6 +94,10 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Opti
         }
     });
     ui.add_space(6.0);
+    if instrument == "lyra.sampler" {
+        sound_panel(ui, p, h, samples, drop_hint, ch, color);
+        ui.add_space(6.0);
+    }
 
     // Hand-made editors, each in its plugin's crate (they have their own preset browser).
     if let Some(e) = crate::plugin_host::editor_for(&instrument) {
@@ -157,6 +170,116 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Opti
         ui.add_space(6.0);
         envelope(ui, &p.channels[ch].params, color);
     }
+}
+
+/// The sampler's sound: its waveform, or "Drop a sound here". A sound
+/// dragged from the browser and dropped on it becomes the channel's sound.
+/// The gold handle is where playing starts (the Start knob): drag it to trim
+/// a slow attack or silence off the front, so a hit lands on the beat.
+fn sound_panel(
+    ui: &mut Ui,
+    p: &mut Project,
+    h: &mut History,
+    samples: &mut crate::samples::Samples,
+    drop_hint: &mut Option<String>,
+    ch: usize,
+    color: Color32,
+) {
+    use lyra_sampler::p::START;
+    let m = theme::m();
+    let w = ui.available_width().max(9.0 * (m.knob_large + 22.0) * 0.6);
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 120.0), Sense::click_and_drag());
+    let painter = ui.painter_at(r);
+    painter.rect_filled(r, cr(4), theme::SUNKEN);
+    let wave = r.shrink2(vec2(10.0, 22.0)).translate(vec2(0.0, 6.0));
+
+    // A sound dragged over it: light up and say what a drop does; take it on release.
+    let dragging = egui::DragAndDrop::has_payload_of_type::<crate::browser::SampleDrag>(ui.ctx());
+    let over = dragging && ui.rect_contains_pointer(r);
+    if over {
+        let has = p.channels[ch].sample.is_some();
+        *drop_hint = Some(if has { "Play this instead".into() } else { "Play this sound".into() });
+        painter.rect_filled(r, cr(4), color.gamma_multiply(0.10));
+        if ui.input(|i| i.pointer.any_released()) {
+            if let Some(drag) = egui::DragAndDrop::take_payload::<crate::browser::SampleDrag>(ui.ctx()) {
+                crate::browser::give_sample(p, h, ch, &drag.0);
+            }
+        }
+    }
+
+    let Some(name) = p.channels[ch].sample.clone() else {
+        painter.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            "Drop a sound here",
+            theme::read(14.0),
+            if over { theme::INK } else { theme::INK_DIM },
+        );
+        painter.text(
+            r.center() + vec2(0.0, 20.0),
+            egui::Align2::CENTER_CENTER,
+            "drag one from the browser on the left",
+            theme::read(12.0),
+            theme::INK_FAINT,
+        );
+        return;
+    };
+    // Its file's name (unless the channel is already called that), and how long it is.
+    let file = crate::samples::display_name(&name);
+    if file != p.channels[ch].name {
+        painter.text(r.left_top() + vec2(10.0, 8.0), egui::Align2::LEFT_TOP, file, theme::read(13.0), theme::INK_DIM);
+    }
+    let Some(peaks) = samples.peaks(&name) else {
+        painter.text(r.center(), egui::Align2::CENTER_CENTER, "Can't read this sound", theme::read(13.0), theme::ROSE);
+        return;
+    };
+    let frames = peaks.frames() as f64;
+    let secs = frames / peaks.sample_rate() as f64;
+    painter.text(
+        r.right_top() + vec2(-10.0, 8.0),
+        egui::Align2::RIGHT_TOP,
+        format!("{secs:.2} s"),
+        egui::FontId::monospace(12.0),
+        theme::INK_DIM,
+    );
+
+    // Trimming the start: drag anywhere on it (the click sets it too).
+    let info = &lyra_catalog::params("lyra.sampler")[START];
+    let frac_of = |x: f32| ((x - wave.left()) / wave.width()).clamp(info.min, info.max);
+    if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
+        if resp.drag_started() || resp.clicked() {
+            h.checkpoint(p);
+        }
+        p.channels[ch].params[START] = frac_of(pos.x);
+    }
+    let start = crate::automation::shown_param(ch, START).unwrap_or(p.channels[ch].params[START]);
+    let x_start = wave.left() + start * wave.width();
+
+    // The whole sound dim, what plays bright.
+    let column = |x: f32| {
+        let f = ((x - wave.left()) / wave.width()) as f64 * frames;
+        let f1 = ((x + 1.0 - wave.left()) / wave.width()) as f64 * frames;
+        Some((f, f1, 1.0))
+    };
+    painter.hline(wave.x_range(), wave.center().y, stroke(1.0, Color32::from_black_alpha(80)));
+    crate::waveform::paint(&painter, wave, &peaks, theme::TEXT_DIM.gamma_multiply(0.35), 1.0, column);
+    let plays = Rect::from_min_max(pos2(x_start, wave.top()), wave.right_bottom());
+    crate::waveform::paint(&painter.with_clip_rect(plays.intersect(r)), wave, &peaks, color, 1.0, column);
+    // The start handle: a gold line with a grip at the top.
+    let hot = resp.hovered() || resp.dragged();
+    painter.vline(x_start, wave.y_range(), stroke(2.0, theme::GOLD));
+    crate::waveform::paint_handle(&painter, pos2(x_start, wave.top()), theme::GOLD, hot, 1.0);
+    if start > 0.0 {
+        painter.text(
+            pos2(x_start + 6.0, wave.bottom()),
+            egui::Align2::LEFT_BOTTOM,
+            format!("starts {:.0} ms in", start as f64 * secs * 1000.0),
+            theme::read(11.0),
+            theme::GOLD,
+        );
+    }
+    use crate::widgets::Hint;
+    let _ = resp.hint("Drag or click: where the sound starts playing (trim a slow front off a drum) · drop a sound here to replace it");
 }
 
 fn param_cell(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, info: &ParamInfo, color: Color32) {
