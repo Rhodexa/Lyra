@@ -40,15 +40,18 @@ starts warm.
    `lyra-kit` (`plugins/sampler/editor`), centred on the sound:
    - the waveform fills the editor; empty, it *is* the drop zone
      ("Drop a sound here"), and dropping from the browser onto it works;
-   - the sample's name in the header with Load… (the non-blocking dialog
-     from session 2) and ◀ ▶ to step through the sounds in its folder,
+   - the sample's name in the header; click it for Lyra's own sound
+     picker (an LCD drawer over the library: Lyra, your library, the
+     song's folder, with search), where every row sounds when you hover or
+     step onto it. No native dialog: it's silent and unpredictable
+     (Rhodexa, 2026-11-29). ◀ ▶ step through the sounds in the same folder,
      hearing each one;
    - a take from the Recorder can go to a sampler (Send → Sampler);
    - the waveform view borrowed from the audio editor (same look, same
      handles): trim the start, so a late drum hit lands on the beat;
    - end / loop points dragged on the waveform, then the rest
      (loop modes, reverse, envelope, filter, glide, choke) as it earns
-     its place. Probably 2 sessions; after session 2, which it needs.
+     its place. Probably 2 sessions.
 5. **Transport and reaching things**: tap BPM on the BPM LCD, then the
    journal wish *reaching both areas and their editors*, with the toolbar
    idea (F1/F2/F4).
