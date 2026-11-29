@@ -240,7 +240,7 @@ impl Overview {
     }
 }
 
-/// Bar numbers, the content's end (gold) and the playhead (mint marker; a
+/// Bar numbers, the content's end (gold line) and the playhead (gold marker; a
 /// bright line while playing, a dim one where Play will start when stopped).
 pub fn paint_ruler(painter: &Painter, v: &TimeView, ruler: Rect, end: f32, playhead: Option<(f32, bool)>, grid: Rect) {
     painter.rect_filled(ruler, cr(0), theme::TOOLBAR);
@@ -561,11 +561,12 @@ pub fn paint_rubber_band(painter: &Painter, from: Pos2, to: Pos2) {
     painter.rect_stroke(r, cr(0), stroke(1.0, theme::MINT.gamma_multiply(0.7)), egui::StrokeKind::Inside);
 }
 
-/// The playhead: a marker in the ruler and a line down `lines` (dim while stopped).
+/// The playhead, in Lyra's eye colour: a wide marker in the ruler and a line
+/// down `lines` (dim while stopped).
 pub fn paint_playhead(painter: &Painter, x: f32, ruler: Rect, lines: egui::Rangef, playing: bool) {
-    let tri = vec![pos2(x - 5.0, ruler.top() + 2.0), pos2(x + 5.0, ruler.top() + 2.0), pos2(x, ruler.bottom() - 2.0)];
-    painter.add(egui::Shape::convex_polygon(tri, theme::MINT, egui::Stroke::NONE));
-    let line = if playing { theme::MINT } else { theme::MINT.gamma_multiply(0.35) };
+    let tri = vec![pos2(x - 10.0, ruler.top() + 2.0), pos2(x + 10.0, ruler.top() + 2.0), pos2(x, ruler.bottom() - 2.0)];
+    painter.add(egui::Shape::convex_polygon(tri, theme::GOLD, egui::Stroke::NONE));
+    let line = if playing { theme::GOLD } else { theme::GOLD.gamma_multiply(0.35) };
     painter.vline(x, lines, stroke(1.0, line));
 }
 
