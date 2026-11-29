@@ -574,6 +574,15 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
 .gb-tab.on{background:var(--surface);color:var(--ink);margin-bottom:calc(var(--gap) * -1);padding-bottom:var(--gap);z-index:1}
 /* the plain alternative: chosen = lighter cell, no reach over the gap */
 .gb-plain .gb-tab.on{margin-bottom:0;padding-bottom:0}
+/* grips as grid cells (draft): A = the plain gap lights; B = a resizable seam is a wider gap with a faint mark */
+.gr{display:grid;background:var(--ground);height:150px;padding:0}
+.gr.a{grid-template-columns:1fr var(--gap) 2fr}
+.gr.b{grid-template-columns:1fr 6px 2fr}
+.gr>.gs{color:var(--ink-faint);font-size:12px;padding:8px}
+.gr .grip{cursor:col-resize;position:relative;background:var(--ground)}
+.gr.a .grip:hover{background:var(--btn-body)}
+.gr.b .grip::after{content:'';position:absolute;left:2px;width:2px;top:50%;height:28px;margin-top:-14px;border-radius:1px;background:#3a3a3a}
+.gr.b .grip:hover{background:#202020} .gr.b .grip:hover::after{background:var(--ink-dim);top:0;bottom:0;height:auto;margin-top:0}
 .gb-cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
 /* earlier drafts, kept only for the comparison row */
 .flat1{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 15px;border-radius:4px;background:#3b3b3b;box-shadow:inset 0 0 0 1px #1c1c1c;color:#969696;font:500 12px system-ui}
@@ -809,6 +818,14 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
   </div>
   <div class="caps" style="margin:18px 0 6px">Gap borders: a docked panel's tabs, and tabs inside an editor (the same rule)</div>
   <div class="gb-cmp" id="gb-tabs-demo"></div>
+  <div class="caps" style="margin:18px 0 6px">Grips (draft, pick one): hover the seams</div>
+  <div class="gb-cmp">
+    <div><div class="caps" style="margin-bottom:6px">A · the gap lights (in the app today)</div>
+      <div class="gr a"><div class="gs">Left panel</div><div class="grip"></div><div class="gs">Arrangement</div></div></div>
+    <div><div class="caps" style="margin-bottom:6px">B · a resizable seam is a wider gap (6 px) with a faint mark</div>
+      <div class="gr b"><div class="gs">Left panel</div><div class="grip"></div><div class="gs">Arrangement</div></div></div>
+  </div>
+  <p style="margin-top:8px">A keeps every line one gap wide; you find a seam by hovering it. B is a grid cell of its own: you can see at a glance which seams move, at the price of a wider line only there. Either way the grip lives only in its gap and never draws over a panel.</p>
 </div>
 
 <!-- ═════════════════════════ TEXT FIELD ═════════════════════════ -->
