@@ -502,10 +502,10 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
 .split{position:absolute;z-index:8}
 .mock>.split{background:transparent}   /* the grab strip is invisible: only the grip shows, on hover */
 .split.col{width:8px;margin-left:-5px;cursor:col-resize} .split.row{height:8px;margin-top:-5px;cursor:row-resize}
-.split::after{content:'';position:absolute;opacity:0;transition:opacity .08s;background:var(--btn-body);background-clip:padding-box;
-  border:var(--btn-bw) solid color-mix(in srgb,var(--btn-body),black var(--btn-ol));border-radius:3px}
-.split.col::after{left:0;width:8px;top:50%;height:36px;margin-top:-18px} .split.row::after{top:0;height:8px;left:50%;width:36px;margin-left:-18px}
-.split:hover::after,.split.drag::after{opacity:1}
+/* the grip IS the gap: an invisible grab zone straddling the seam; on hover the gap itself lights, its whole length */
+.split::after{content:'';position:absolute;opacity:0;transition:opacity .08s;background:var(--btn-body)}
+.split.col::after{left:4px;width:var(--gap);top:0;bottom:0} .split.row::after{top:4px;height:var(--gap);left:0;right:0}
+.split:hover::after,.split.drag::after{opacity:1} .split.drag::after{background:var(--ink-dim)}
 .chip{width:16px;height:16px;flex:none;border-radius:3px;cursor:pointer;background:var(--mid);background-clip:padding-box;border:var(--btn-bw) solid color-mix(in srgb,var(--mid),black 50%)}
 .chip:hover{background:var(--hi)}
 .lp{display:grid;grid-template-columns:repeat(4,28px);gap:4px;padding:4px}
@@ -623,7 +623,7 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
     <tr><td><a href="#scrollbars">Scrollbars</a></td><td>20 px, one family: the viewport bar (a miniature, a window, 14 px zoom handles), the vertical viewport bar (no miniature, exactly as wide as the horizontal one is tall), the plain bar (the window alone).</td></tr>
     <tr><td><a href="#hint-dialog">Hint · dialog</a></td><td>Hints are LCD, with shortcut tags. Dialogs: LCD for short questions, dark with a corner-tag title for big ones.</td></tr>
     <tr><td><a href="#checkbox-slider">Checkbox · slider</a></td><td>Checkbox: a sunken well, backlit with a dark tick when on; the whole row is the target. Slider: the fader cap on a recessed track; the readout a quiet flat number.</td></tr>
-    <tr><td><a href="#light-picker">Light picker · splitter</a></td><td>A pop-up of the eight lights (square plates, the chosen one ticked) on a quiet grey. Splitters behave as today; a grip plate appears on hover.</td></tr>
+    <tr><td><a href="#light-picker">Light picker · splitter</a></td><td>A pop-up of the eight lights (square plates, the chosen one ticked) on a quiet grey. Splitters: the grip is the gap (2026-11-28): an invisible grab zone straddling the seam; on hover the gap lights along its length (plate grey; dragging: dim ink), painted only inside the gap.</td></tr>
     <tr><td><a href="#busy-drop">Busy · drop target</a></td><td>Never block, never spin: a progress track (or a sliding segment) in the context bar with a pulsing activity LED; a line under a loading row; a sweep over a processing clip. Drops show the result (a ghost clip); other targets tint and show a corner tag.</td></tr>
     <tr><td><a href="#kept">Kept from today</a></td><td>Knobs, faders, LEDs, clips as in the app. Meters: one standard meter, vertical and horizontal.</td></tr>
     <tr><td><a href="#mock-screen">Mock screen</a></td><td>Everything together. The toolbar is a panel; the ground shows only in the gaps. Open: the chip beside the LED doubles the track's colour; rounded docked panels deferred (not rejected).</td></tr>
@@ -876,7 +876,7 @@ td i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-alig
 
 <!-- ═════════════════════════ LIGHT PICKER ═════════════════════════ -->
 <h2 id="light-picker">Light picker · splitter grip <span class="draft">UI-NEEDS 21 · 23 · SETTLED</span></h2>
-<p><b>Splitter</b>: the behaviour stays; on hover a small grip plate appears on the seam, with a resize cursor, and the target is 8 px wide. Try it in the mock screen: between the left panel and the arrangement, and between the arrangement and the mixer. <b>Light picker</b> (settled: the pop-up): a quiet grey drawer (the lights are colourful enough on their own) with the eight lights as square plates; the chosen one has the checkbox's dark tick. It opens from the colour chip in a track header (in the mock too: the clips and the light follow). Inline, for settings plates, it's one row of eight.</p>
+<p><b>Splitter</b> (re-settled 2026-11-28, gap borders): the grip <i>is</i> the gap. An invisible grab zone straddles the seam (about 10 px); on hover the gap itself lights along its whole length, plate grey, dim ink while dragging, painted only inside the gap, so it can never show over a panel. Try it in the mock screen: between the left panel and the arrangement, and between the arrangement and the mixer. <b>Light picker</b> (settled: the pop-up): a quiet grey drawer (the lights are colourful enough on their own) with the eight lights as square plates; the chosen one has the checkbox's dark tick. It opens from the colour chip in a track header (in the mock too: the clips and the light follow). Inline, for settings plates, it's one row of eight.</p>
 <div class="card">
   <div class="row" style="align-items:flex-start;gap:48px">
     <div><div class="caps" style="margin-bottom:8px">Pop-up, drawn open</div><div id="lp-pop-demo" style="position:relative;height:110px;width:160px"></div></div>

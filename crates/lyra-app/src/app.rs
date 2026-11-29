@@ -1682,9 +1682,10 @@ impl LyraApp {
         let right = ctx.data(|d| d.get_temp::<egui::Rect>(Id::new("seam-right")));
         let bottom = self.area_rects[1];
         let seams = [
-            left.map(|r| (r.right() - GAP_F * 0.5, r.y_range(), true)),
-            right.map(|r| (r.left() + GAP_F * 0.5, r.y_range(), true)),
-            bottom.map(|r| (r.top() + GAP_F * 0.5, r.x_range(), false)),
+            // Each panel's rect includes its gap (its outer margin).
+            left.map(|r| (egui::Rect::from_x_y_ranges(r.right() - GAP_F..=r.right(), r.y_range()), true)),
+            right.map(|r| (egui::Rect::from_x_y_ranges(r.left()..=r.left() + GAP_F, r.y_range()), true)),
+            bottom.map(|r| (egui::Rect::from_x_y_ranges(r.x_range(), r.top()..=r.top() + GAP_F), false)),
         ];
         seam_grips(ctx, seams);
     }
@@ -1983,10 +1984,13 @@ pub fn on_panel_edge(ctx: &egui::Context) -> bool {
     })
 }
 
-/// The splitter grip (catalog-next, settled): resizing works as egui does it;
-/// over a resizable seam (or while dragging it) a small grip plate shows on
-/// it, centred along the seam. Each seam: (position, extent along it, vertical).
-fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(f32, egui::Rangef, bool)>>) {
+/// The splitter grip (gap borders): the seams between the docked panels are
+/// gaps, and the grip *is* the gap. Resizing works as egui does it (its grab
+/// zone straddles the gap); while the mouse is on a seam, or drags it, the
+/// gap lights up along its whole length. Painted through a painter clipped
+/// to the gap itself, so it can never show over a panel. Each seam: the gap's
+/// rect, and whether it's vertical.
+fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(egui::Rect, bool)>>) {
     let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) else { return };
     let dragging = ctx.input(|i| i.pointer.primary_down());
     let resizing = matches!(
@@ -2000,17 +2004,13 @@ fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(f32, 
     if ctx.layer_id_at(pos).is_some_and(|l| l.order != egui::Order::Background) {
         return;
     }
-    // On the panels' own layer, after them: any window covers it.
-    let painter = ctx.layer_painter(egui::LayerId::background());
-    for (at, span, vertical) in seams.into_iter().flatten() {
-        let (d, along) = if vertical { (pos.x - at, pos.y) } else { (pos.y - at, pos.x) };
-        let near = d.abs() <= 8.0 && span.contains(along);
-        if !(near && (resizing || !dragging)) {
+    let reach = ctx.style().interaction.resize_grab_radius_side;
+    for (gap, vertical) in seams.into_iter().flatten() {
+        let zone = if vertical { gap.expand2(egui::vec2(reach, 0.0)) } else { gap.expand2(egui::vec2(0.0, reach)) };
+        if !(zone.contains(pos) && (resizing || !dragging)) {
             continue;
         }
-        let c = if vertical { egui::pos2(at, span.center()) } else { egui::pos2(span.center(), at) };
-        let size = if vertical { egui::vec2(8.0, 36.0) } else { egui::vec2(36.0, 8.0) };
-        let r = egui::Rect::from_center_size(c, size);
-        theme::outlined(&painter, r, 3.0, theme::PLATE);
+        let lit = if dragging { theme::INK_DIM } else { theme::PLATE };
+        ctx.layer_painter(egui::LayerId::background()).with_clip_rect(gap).rect_filled(gap, 0.0, lit);
     }
 }
