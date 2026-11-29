@@ -1243,27 +1243,26 @@ pub enum Grip {
     Dragged,
 }
 
-/// The splitter grip (catalog-next, grips B): a resizable seam is a wider
-/// gap (`gap::GRIP`), a grid cell of its own, with a faint mark in its middle;
-/// under the mouse the cell darkens a little and the mark runs its whole
-/// length. Painted through a painter clipped to the gap, so it can never show
-/// over what's on either side. Every resizable seam uses this one: the docked
-/// panels' and any editor's own (the piano roll's lane).
+/// The splitter grip (catalog-next): the grip *is* the gap, and shows only
+/// while the mouse is on it or drags it (quiet the rest of the time). A thin
+/// gap (`gap::GAP`, inside a panel) lights whole; a panel gap
+/// (`gap::PANEL_GAP`) darkens a little with a line along its middle. Painted
+/// through a painter clipped to the gap, so it can never show over what's on
+/// either side. Every resizable seam uses this one: the docked panels' and
+/// any editor's own (the piano roll's lane).
 pub fn gap_grip(ctx: &egui::Context, layer: egui::LayerId, gap: Rect, state: Grip) {
-    let p = ctx.layer_painter(layer).with_clip_rect(gap);
-    let vertical = gap.height() > gap.width();
-    let along = if vertical { gap.height() } else { gap.width() };
-    let long = if state == Grip::Idle { 28.0_f32.min(along) } else { along };
-    let mark = if vertical { vec2(2.0, long) } else { vec2(long, 2.0) };
-    if state != Grip::Idle {
-        p.rect_filled(gap, 0.0, TAB_OFF);
+    if state == Grip::Idle {
+        return;
     }
-    let ink = match state {
-        Grip::Idle => Color32::from_rgb(0x3a, 0x3a, 0x3a),
-        Grip::Hot => theme::INK_DIM,
-        Grip::Dragged => theme::INK,
-    };
-    p.rect_filled(Rect::from_center_size(gap.center(), mark), cr(1), ink);
+    let p = ctx.layer_painter(layer).with_clip_rect(gap);
+    let ink = if state == Grip::Dragged { theme::INK } else { theme::INK_DIM };
+    if gap.width().min(gap.height()) <= lyra_kit::gap::GAP {
+        p.rect_filled(gap, 0.0, if state == Grip::Dragged { theme::INK_DIM } else { theme::PLATE });
+        return;
+    }
+    let line = if gap.height() > gap.width() { vec2(2.0, gap.height()) } else { vec2(gap.width(), 2.0) };
+    p.rect_filled(gap, 0.0, TAB_OFF);
+    p.rect_filled(Rect::from_center_size(gap.center(), line), 0.0, ink);
 }
 
 /// A field's label (catalog-next, settled): small caps above its control.

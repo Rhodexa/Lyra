@@ -7,7 +7,7 @@
 use crate::theme::{self, cr, stroke};
 use egui::{pos2, Align2, FontId, Painter, Pos2, Rect};
 use lyra_kit::flex::{self, Grow, Px};
-use lyra_kit::gap::{self, GAP, GRIP};
+use lyra_kit::gap::{self, GAP};
 use lyra_model::TICKS_PER_BAR;
 
 /// The timeline editors' frame (gap borders): every editor that shows time
@@ -50,8 +50,7 @@ impl Frame {
         let [head_c, time_c, bar_c] = flex::row(rect, [Px(head_w), Grow(1.0), Px(VBar::width())], GAP);
         let (top, body, lane_row) = match lane_h {
             Some(h) => {
-                // The lane's seam is a grip: a wider gap.
-                let [a, _, b, _, c] = flex::col(rect, [Px(m.overview_h), Px(GAP), Grow(1.0), Px(GRIP), Px(h)], 0.0);
+                let [a, b, c] = flex::col(rect, [Px(m.overview_h), Grow(1.0), Px(h)], GAP);
                 (a, b, Some(c))
             }
             None => {
@@ -651,9 +650,9 @@ mod frame_tests {
         assert_eq!(f.ruler.top() - f.overview.bottom(), GAP);
         assert_eq!(f.ruler.bottom(), f.grid.top(), "the ruler sits on the grid");
         assert_eq!(f.ruler.height(), m.ruler_h);
-        assert_eq!(lane.top() - f.grid.bottom(), GRIP, "the lane's seam is a grip");
+        assert_eq!(lane.top() - f.grid.bottom(), GAP);
         assert_eq!((lane.height(), lane.bottom()), (80.0, rect.bottom()));
-        assert_eq!(f.lane_gap.unwrap().height(), GRIP);
+        assert_eq!(f.lane_gap.unwrap().height(), GAP);
         // the bar and the header column run exactly beside the grid; the overview over it
         assert_eq!((f.vbar.top(), f.vbar.bottom()), (f.grid.top(), f.grid.bottom()));
         assert_eq!(f.heads.y_range(), f.grid.y_range());

@@ -1274,11 +1274,9 @@ fn pattern_position(p: &Project, pat: usize, playhead: f64, song_mode: bool) -> 
 
 /// The bottom area's panel id while it shows `editor` (one per editor, so each
 /// keeps its own height).
-/// The seam between docked panels: one gap (`lyra_kit::gap`), as a margin.
-const GAP: i8 = lyra_kit::gap::GAP as i8;
-/// A seam you can drag is a grip: a wider gap.
-const GRIP: i8 = lyra_kit::gap::GRIP as i8;
-const GRIP_F: f32 = lyra_kit::gap::GRIP;
+/// The seams between the window's main panels: the panel gap.
+const PANEL_GAP: i8 = lyra_kit::gap::PANEL_GAP as i8;
+const PANEL_GAP_F: f32 = lyra_kit::gap::PANEL_GAP;
 
 fn bottom_panel_id(editor: Editor) -> Id {
     Id::new("area-bottom").with(editor.name())
@@ -1287,7 +1285,7 @@ fn bottom_panel_id(editor: Editor) -> Id {
 /// A folded side panel: a thin strip with an arrow; click it to unfold.
 /// The folded bottom area: a thin strip along the bottom with an arrow; click it to unfold.
 fn folded_bottom(ctx: &egui::Context, open: &mut bool) {
-    let frame = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { top: GAP, ..Margin::ZERO });
+    let frame = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { top: PANEL_GAP, ..Margin::ZERO });
     egui::TopBottomPanel::bottom("bottom-folded")
         .show_separator_line(false)
         .resizable(false)
@@ -1316,9 +1314,9 @@ fn folded_strip(ctx: &egui::Context, id: &'static str, left: bool, hint: &str, o
         .resizable(false)
         .exact_width(14.0)
         .frame(egui::Frame::default().fill(theme::PANEL).outer_margin(if left {
-            Margin { right: GAP, ..Margin::ZERO }
+            Margin { right: PANEL_GAP, ..Margin::ZERO }
         } else {
-            Margin { left: GAP, ..Margin::ZERO }
+            Margin { left: PANEL_GAP, ..Margin::ZERO }
         }))
         .show(ctx, |ui| {
             let r = ui.max_rect();
@@ -1377,7 +1375,9 @@ impl eframe::App for LyraApp {
         egui::TopBottomPanel::top("transport")
             .show_separator_line(false)
             .exact_height(theme::m().toolbar_h)
-            .frame(egui::Frame::default().fill(theme::TOOLBAR).outer_margin(Margin { bottom: GAP, ..Margin::ZERO }))
+            .frame(
+                egui::Frame::default().fill(theme::TOOLBAR).outer_margin(Margin { bottom: PANEL_GAP, ..Margin::ZERO }),
+            )
             .show(ctx, |ui| {
                 let octave = self.keyboard.octave;
                 transport::show(
@@ -1506,8 +1506,9 @@ impl LyraApp {
         // brings its own if it wants any (timelines run edge to edge).
         let panel = egui::Frame::default().fill(theme::PANEL).inner_margin(Margin::ZERO);
         // Side panels: the header runs edge to edge, the content keeps a margin.
-        let side_l = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { right: GRIP, ..Margin::ZERO });
-        let side_r = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { left: GRIP, ..Margin::ZERO });
+        let side_l =
+            egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { right: PANEL_GAP, ..Margin::ZERO });
+        let side_r = egui::Frame::default().fill(theme::PANEL).outer_margin(Margin { left: PANEL_GAP, ..Margin::ZERO });
         let inside = egui::Frame::default().inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 8 });
 
         // ── Browser ──
@@ -1673,7 +1674,7 @@ impl LyraApp {
             .resizable(true)
             .default_height(default_h)
             .height_range(160.0..=(avail - 160.0).max(160.0))
-            .frame(panel.outer_margin(Margin { top: GRIP, ..Margin::ZERO }))
+            .frame(panel.outer_margin(Margin { top: PANEL_GAP, ..Margin::ZERO }))
             .show_animated(ctx, self.bottom_open, |ui| self.area_ui(1, ui, playing, playhead, actions));
         self.area_rects[1] = r.map(|r| r.response.rect).filter(|_| self.bottom_open);
         let r =
@@ -1685,9 +1686,9 @@ impl LyraApp {
         let bottom = self.area_rects[1];
         let seams = [
             // Each panel's rect includes its gap (its outer margin).
-            left.map(|r| (egui::Rect::from_x_y_ranges(r.right() - GRIP_F..=r.right(), r.y_range()), true)),
-            right.map(|r| (egui::Rect::from_x_y_ranges(r.left()..=r.left() + GRIP_F, r.y_range()), true)),
-            bottom.map(|r| (egui::Rect::from_x_y_ranges(r.x_range(), r.top()..=r.top() + GRIP_F), false)),
+            left.map(|r| (egui::Rect::from_x_y_ranges(r.right() - PANEL_GAP_F..=r.right(), r.y_range()), true)),
+            right.map(|r| (egui::Rect::from_x_y_ranges(r.left()..=r.left() + PANEL_GAP_F, r.y_range()), true)),
+            bottom.map(|r| (egui::Rect::from_x_y_ranges(r.x_range(), r.top()..=r.top() + PANEL_GAP_F), false)),
         ];
         seam_grips(ctx, seams);
     }
@@ -1986,10 +1987,10 @@ pub fn on_panel_edge(ctx: &egui::Context) -> bool {
     })
 }
 
-/// The docked panels' grips (catalog-next, grips B): each resizable seam is
-/// a grip cell (`widgets::gap_grip`). Resizing works as egui does it (its grab
-/// zone straddles the cell); the cell shows its faint mark always, and lights
-/// while the mouse is on it or drags it, unless a window is under the mouse.
+/// The docked panels' grips (`widgets::gap_grip`): each resizable seam is a
+/// panel gap. Resizing works as egui does it (its grab zone straddles the
+/// gap); the grip shows while the mouse is on it or drags it, unless a window
+/// is under the mouse.
 /// Each seam: the cell's rect, and whether it's vertical.
 fn seam_grips(ctx: &egui::Context, seams: impl IntoIterator<Item = Option<(egui::Rect, bool)>>) {
     let pos = ctx.input(|i| i.pointer.latest_pos());
