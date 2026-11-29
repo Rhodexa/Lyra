@@ -408,6 +408,31 @@ impl Stage {
     }
 }
 
+/// Tell this thread's CPU to treat "denormal" numbers (the tiny values a
+/// fading reverb tail or a ringing filter decays into) as zero. Handling them
+/// properly is up to a hundred times slower, and inaudible: every audio app
+/// does this. Set on every block, since the sound card's thread is the
+/// system's, not ours. Cheap: one register read and write.
+#[inline]
+fn flush_denormals() {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: only the flush-to-zero (bit 15) and denormals-are-zero (bit 6)
+    // flags change; everything else in MXCSR is written back as it was.
+    unsafe {
+        let mut csr: u32 = 0;
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut csr, options(nostack));
+        csr |= (1 << 15) | (1 << 6);
+        std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack));
+    }
+}
+
+/// Where the notes starting in `[lo, hi)` (ticks) are, in `notes` sorted by start.
+fn notes_in(notes: &[SeqNote], lo: f64, hi: f64) -> std::ops::Range<usize> {
+    let a = notes.partition_point(|n| (n.start as f64) < lo);
+    let b = notes.partition_point(|n| (n.start as f64) < hi);
+    a..b.max(a)
+}
+
 /// Allocations counted so far, if something counts them: the app's
 /// allocator adds to this while profiling (see `lyra --profile`).
 pub static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
@@ -831,6 +856,7 @@ impl Engine {
     }
 
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        flush_denormals();
         self.drain_commands();
         let frames = out.len() / channels.max(1);
         let mut done = 0;
@@ -893,7 +919,12 @@ impl Engine {
                 Command::SetTempo(t) => self.tempo = t.clamp(20.0, 999.0),
                 Command::SetSwing(s) => self.swing = s.clamp(0.0, 1.0),
                 Command::SetMasterVolume(v) => self.master = v.max(0.0),
-                Command::SetSequence(seq) => {
+                Command::SetSequence(mut seq) => {
+                    // The sequencer finds a block's notes by their start (a
+                    // binary search), so they must be in order. In place, no allocation.
+                    if !seq.notes.is_sorted_by_key(|n| n.start) {
+                        seq.notes.sort_unstable_by_key(|n| n.start);
+                    }
                     let old = std::mem::replace(&mut self.seq, seq);
                     if self.seq.length > 0 {
                         self.pos %= self.seq.length as f64;
@@ -1282,7 +1313,21 @@ impl Engine {
                 .map(|(c, lap)| ((((c - start) / ticks_per_sample) as u32).min(n as u32 - 1), lap))
         };
 
-        for note in &self.seq.notes {
+        // Only the notes that can start in this block (sorted by start; a swung
+        // note sounds up to `swing_ticks` late): this pass's, and after the
+        // loop's end the next pass's. One range when the two meet.
+        let this = notes_in(&self.seq.notes, start - swing_ticks, end);
+        let ranges = if end > to {
+            let next = notes_in(&self.seq.notes, start - len - swing_ticks, end - len);
+            if next.end >= this.start {
+                [next.start..this.end.max(next.end), 0..0]
+            } else {
+                [next, this]
+            }
+        } else {
+            [this, 0..0]
+        };
+        for note in ranges.into_iter().flat_map(|r| &self.seq.notes[r]) {
             let Some(ch) = self.channels.get_mut(note.channel as usize) else { continue };
             let on = note.start as f64 + if (note.start / TICKS_PER_STEP) % 2 == 1 { swing_ticks } else { 0.0 };
 
@@ -1371,7 +1416,14 @@ impl Engine {
                 continue;
             }
             let horizon = start + ch.lookahead * ticks_per_second;
-            for note in self.seq.notes.iter().filter(|n| n.channel as usize == c) {
+            // Only notes that can start before the horizon: from here on, or,
+            // when the horizon reaches past the loop's end, the whole loop.
+            let range = if horizon >= to {
+                notes_in(&self.seq.notes, start.min(from) - swing_ticks, to)
+            } else {
+                notes_in(&self.seq.notes, start - swing_ticks, horizon)
+            };
+            for note in self.seq.notes[range].iter().filter(|n| n.channel as usize == c) {
                 let on = note.start as f64 + if (note.start / TICKS_PER_STEP) % 2 == 1 { swing_ticks } else { 0.0 };
                 // Inside the loop it comes round again; before it, only in a
                 // lead-in still ahead of us.

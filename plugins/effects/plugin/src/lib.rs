@@ -410,7 +410,15 @@ pub struct Reverb {
     dirty: bool,
     combs: [Vec<Comb>; 2],
     alls: [Vec<Allpass>; 2],
+    /// Samples in a row with nothing coming in and nothing coming out: once
+    /// that's longer than the longest delay line, the tail is over and the
+    /// reverb rests (adds nothing) until sound comes in again.
+    quiet: usize,
+    longest: usize,
 }
+
+/// Below this (−120 dB) the reverb counts as silent.
+const REVERB_SILENT: f32 = 1e-6;
 
 impl Reverb {
     fn new() -> Self {
@@ -420,6 +428,8 @@ impl Reverb {
             dirty: true,
             combs: [Vec::new(), Vec::new()],
             alls: [Vec::new(), Vec::new()],
+            quiet: 0,
+            longest: 0,
         }
     }
     fn prepare(&mut self) {
@@ -435,6 +445,9 @@ impl Reverb {
                 .map(|&n| Allpass { buf: vec![0.0; ((n + extra) as f32 * scale) as usize], pos: 0 })
                 .collect();
         }
+        self.longest = self.combs.iter().flatten().map(|c| c.buf.len()).max().unwrap_or(0)
+            + self.alls.iter().flatten().map(|a| a.buf.len()).max().unwrap_or(0);
+        self.quiet = 0;
     }
     fn update(&mut self) {}
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
@@ -442,6 +455,11 @@ impl Reverb {
         let damp = 0.4 * self.p[1];
         let (width, mix) = (self.p[2], self.p[3]);
         let (wet1, wet2) = (0.5 * (1.0 + width), 0.5 * (1.0 - width));
+        // Resting (the tail is over) and still nothing coming in: nothing to add.
+        let silent_in = l.iter().chain(r.iter()).all(|x| x.abs() < REVERB_SILENT);
+        if silent_in && self.quiet > self.longest {
+            return;
+        }
         for i in 0..l.len() {
             let input = (l[i] + r[i]) * 0.015;
             let mut out = [0.0f32; 2];
@@ -450,16 +468,24 @@ impl Reverb {
                     let y = c.buf[c.pos];
                     c.store = y * (1.0 - damp) + c.store * damp;
                     c.buf[c.pos] = input + c.store * room;
-                    c.pos = (c.pos + 1) % c.buf.len();
+                    c.pos += 1; // (a compare, not `%`: no division per step)
+                    if c.pos == c.buf.len() {
+                        c.pos = 0;
+                    }
                     *o += y;
                 }
                 for a in alls.iter_mut() {
                     let b = a.buf[a.pos];
                     a.buf[a.pos] = *o + b * 0.5;
-                    a.pos = (a.pos + 1) % a.buf.len();
+                    a.pos += 1;
+                    if a.pos == a.buf.len() {
+                        a.pos = 0;
+                    }
                     *o = b - *o;
                 }
             }
+            let loud = input.abs().max(out[0].abs()).max(out[1].abs());
+            self.quiet = if loud < REVERB_SILENT { self.quiet + 1 } else { 0 };
             let (wl, wr) = (out[0] * wet1 + out[1] * wet2, out[1] * wet1 + out[0] * wet2);
             l[i] += wl * 3.0 * mix;
             r[i] += wr * 3.0 * mix;
@@ -766,6 +792,35 @@ mod tests {
 
     fn create(id: &str) -> Option<Box<dyn Plugin>> {
         PLUGINS.iter().find(|e| e.id == id).map(|e| (e.create)())
+    }
+
+    #[test]
+    fn a_reverb_rests_once_its_tail_is_over_and_wakes_at_once() {
+        let mut rev = Reverb::new();
+        rev.sr = 48_000.0;
+        rev.prepare();
+        let block = |rev: &mut Reverb, input: f32| {
+            let (mut l, mut r) = (vec![0.0f32; 128], vec![0.0f32; 128]);
+            l[0] = input;
+            r[0] = input;
+            rev.run(&mut l, &mut r);
+            l.iter().chain(&r).fold(0.0f32, |a, x| a.max(x.abs()))
+        };
+        assert!(block(&mut rev, 1.0) > 0.5, "the dry click passes");
+        let mut tail = 0.0f32;
+        for _ in 0..20 {
+            tail = tail.max(block(&mut rev, 0.0));
+        }
+        assert!(tail > 1e-4, "then a tail rings");
+        for _ in 0..4000 {
+            block(&mut rev, 0.0); // ~10 s of nothing: the tail dies away
+        }
+        assert!(rev.quiet > rev.longest, "and the reverb rests");
+        assert_eq!(block(&mut rev, 0.0), 0.0, "adding nothing");
+        block(&mut rev, 1.0);
+        assert!(rev.quiet < rev.longest, "sound comes in: it wakes");
+        let again = (0..20).map(|_| block(&mut rev, 0.0)).fold(0.0f32, f32::max);
+        assert!(again > 1e-4, "and rings again (the first echoes come ~1,100 samples later)");
     }
 
     #[test]
