@@ -3,6 +3,10 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**File dialogs (2026-11-29)**
+- [x] *(Rhodexa)* ! The folder dialog blocked the main window, so the desktop thought Lyra stopped responding. *→ every dialog runs on its own thread; Lyra dims and the status bar says "Waiting for the file dialog…" (f0abed6).*
+- [x] *(Rhodexa)* Lyra always opened the arbitrary folder Music. *→ dialogs start in the song's folder, else the last folder you picked (f0abed6).*
+
 **Library previews (2026-11-29)**
 - [x] *(from chat, 2026-11-28)* A project's own sounds needed adding to the global library first. *→ the browser's first section is the song's own folder (lines, takes, `audio/`), rescanned when you open or save a song (24589d9).*
 - [x] *(Rhodexa)* ! Preview playback in the library had no way to stop it. *→ Stop, Space, or clicking the playing row again; the row's light goes out when the sound ends (f0d2075).*

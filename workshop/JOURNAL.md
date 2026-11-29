@@ -15,8 +15,6 @@ no marks would default to not urgent or 'coding teams judges'
 // - [ ] ? bug or missing?
 - [ ] bug a pattern not on the timeline or not playing yet still shows a staff playing from the start, patterns clippy on the arranger not from their 0 tick show the staff playing from 0 despite playing further ahead in the arranger. might be related. 
 - [ ] No way to delete patterns fast and in mass
-- [ ] Lyra always opens the arbitrary folder Music.
-- [ ] ! Folder dialogue bolcks main Window, making the system believe it stopped working (resposing) when in reality it is awaiting for the file picker
 - [ ] ! Sampler is incomplete. Let's finish a proper sampler
 - [ ] ! Tooltip flashes when the library is playing a preview
   *(2026-11-29: not reproduced with scripted input. Rhodexa saw it at the very bottom of the library, at low opacity, while a preview played; maybe not the tooltip. Deferred until seen again.)*

@@ -23,12 +23,10 @@ starts warm.
    Space, a second click) and the row lights only while one sounds; the
    song's own folder is the browser's first section. The flashing hint
    wasn't reproduced: deferred until Rhodexa sees it again (journal).
-2. **Dialogs that don't freeze Lyra** (`files.rs`, 7 `rfd` calls, all
-   blocking on the UI thread). Run them off the UI thread (rfd's async
-   dialog or a thread + channel), with Lyra dimmed and showing *busy* while
-   one is open. Start in the open project's folder, else the last folder
-   used, not `~/Music/Lyra` every time. The Starter Kit's build-time path
-   can go along (same file).
+2. ~~**Dialogs that don't freeze Lyra**~~ done 2026-11-29: every dialog on
+   its own thread, Lyra dimmed and saying so; they start in the song's
+   folder (else the last one picked); the Starter Kit is found beside a
+   packaged binary.
 3. **The arrangement's honesty** (`app.rs` `pattern_position`, `timeline.rs`,
    `playlist.rs`, `pool.rs`).
    - The pattern playhead bug has two causes: `pattern_position` ignores
@@ -92,15 +90,11 @@ Editing dialogue and sound effects for an animation, end to end.
 
 ### Trust: things a newcomer hits first
 
-- [ ] ! Opening or saving freezes the window (session 2) (the file dialog runs on the UI
-      thread, so the desktop thinks Lyra hung).
 - [ ] An audio page: output device, buffer size, a test tone (today only the
       system default and `LYRA_BUFFER`).
-- [ ] Dialogs always open in `~/Music` (session 2).
 - [ ] A pattern that isn't on the timeline, or a clip that doesn't start at the
       pattern's tick 0, shows its playhead from the pattern's start (session 3).
 - [ ] Delete many patterns at once (session 3).
-- [ ] The Starter Kit's path is fixed at build time: a packaged binary would lose it.
 - [ ] Configurable chrome colours (the accent mint and gold): idea from 2026-11-29,
       needs `L_MINT`/`L_AMBER` to become runtime theme values. Not soon.
 
