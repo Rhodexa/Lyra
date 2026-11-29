@@ -59,7 +59,9 @@ starts warm.
      from session 2) and ◀ ▶ to step through the sounds in its folder,
      hearing each one;
    - a take from the Recorder can go to a sampler (Send → Sampler);
-   - start / end / loop points dragged on the waveform, then the rest
+   - the waveform view borrowed from the audio editor (same look, same
+     handles): trim the start, so a late drum hit lands on the beat;
+   - end / loop points dragged on the waveform, then the rest
      (loop modes, reverse, envelope, filter, glide, choke) as it earns
      its place. Probably 2 sessions; after session 2, which it needs.
 5. **Transport and reaching things**: tap BPM on the BPM LCD, then the

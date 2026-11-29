@@ -16,9 +16,9 @@
 //! right panel instead: see `pool.rs`.
 
 use crate::app::{Focus, LeftTab, UiState};
-use crate::widgets::Hint;
 use crate::samples::{self, Folder};
 use crate::theme::{self, cr};
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, FontId, Rect, Response, Sense, Ui};
 use lyra_model::{EffectSlot, History, Project};
 use std::path::Path;
@@ -280,6 +280,9 @@ fn file_row(ui: &mut Ui, file: &Path, indent: f32, p: &mut Project, h: &mut Hist
     if resp.clicked() {
         if double_click(ui, "browser-last-sample-click", name.clone()) {
             add_sampler(p, h, st, &name);
+        } else if st.previewing.as_deref() == Some(name.as_str()) {
+            // Clicking the one that's playing stops it.
+            st.stop_preview = true;
         } else {
             st.preview = Some(name.clone());
         }
@@ -402,7 +405,12 @@ fn paint_row(
     let galley = if caps {
         let job = egui::text::LayoutJob::single_section(
             name.to_uppercase(),
-            egui::TextFormat { font_id: theme::label(12.0), color: ink, extra_letter_spacing: 0.6, ..Default::default() },
+            egui::TextFormat {
+                font_id: theme::label(12.0),
+                color: ink,
+                extra_letter_spacing: 0.6,
+                ..Default::default()
+            },
         );
         ui.fonts(|f| f.layout_job(fit(job, max_w)))
     } else {
@@ -424,7 +432,10 @@ fn paint_row(
 
 /// One line, cut with "…" at `max_w`.
 fn fit(mut job: egui::text::LayoutJob, max_w: f32) -> egui::text::LayoutJob {
-    job.wrap = egui::text::TextWrapping { max_width: max_w, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    job.wrap =
+        egui::text::TextWrapping {
+            max_width: max_w, max_rows: 1, break_anywhere: true, overflow_character: Some('…')
+        };
     job
 }
 

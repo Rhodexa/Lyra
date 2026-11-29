@@ -58,9 +58,11 @@ pub struct UiState {
     /// The sample library, as scanned (see `samples`); `rescan` asks for a new scan.
     pub library: Vec<crate::samples::Folder>,
     pub rescan: bool,
-    /// "Play this sample now" (a click in the browser), and the last one played.
+    /// "Play this sample now" (a click in the browser), the one sounding
+    /// (cleared when it ends), and "stop it" (a click on the sounding one).
     pub preview: Option<String>,
     pub previewing: Option<String>,
+    pub stop_preview: bool,
     /// The browser panel on the left (F4).
     pub show_browser: bool,
     /// The mixer track whose effects are shown.
@@ -130,6 +132,7 @@ impl Default for UiState {
             rescan: true,
             preview: None,
             previewing: None,
+            stop_preview: false,
             show_browser: true,
             mixer_selected: 1,
             effect: None,
@@ -177,6 +180,8 @@ pub struct LyraApp {
     key_area: usize,
     /// The playhead as of this frame (for seeks that depend on where we are).
     playhead: f64,
+    /// Previews sent to the engine (see `Shared::preview_state`).
+    previews_sent: u32,
     /// Decoded samples (shared with samplers on the audio thread).
     samples: crate::samples::Samples,
     frame_count: u64,
@@ -307,6 +312,7 @@ impl LyraApp {
             area_rects: [None; 2],
             key_area: 0,
             playhead: 0.0,
+            previews_sent: 0,
             samples: crate::samples::Samples::default(),
             frame_count: 0,
             raising: None,
@@ -337,6 +343,13 @@ impl LyraApp {
     fn send(&mut self, cmd: Command) {
         if let Some(e) = &mut self.engine {
             e.send(cmd);
+        }
+    }
+
+    /// Fade out the browser's preview, if one sounds.
+    fn stop_preview(&mut self) {
+        if self.ui.previewing.take().is_some() {
+            self.send(Command::StopPreview);
         }
     }
 
@@ -1031,10 +1044,22 @@ impl LyraApp {
                         lyra_plugin::Plugin::set_sample(&mut sampler, data);
                         let slot = lyra_engine::ChannelSlot::new(Box::new(sampler), e.sample_rate());
                         e.send(Command::Preview { slot, key: 60 });
+                        self.previews_sent = self.previews_sent.wrapping_add(1);
                     }
                     self.ui.previewing = Some(name);
                 }
                 Err(err) => self.notify(&err, true),
+            }
+        }
+        if std::mem::take(&mut self.ui.stop_preview) {
+            self.stop_preview();
+        }
+        // The row stays lit while its sound plays, and no longer.
+        if self.ui.previewing.is_some() {
+            let (started, sounding) =
+                self.engine.as_ref().map_or((self.previews_sent, false), |e| e.shared().preview_state());
+            if started == self.previews_sent && !sounding {
+                self.ui.previewing = None;
             }
         }
         // While a sample is dragged, its name follows the mouse.
@@ -1142,11 +1167,21 @@ impl LyraApp {
             return;
         }
         match a {
-            Action::TogglePlay => self.send(if playing { Command::Stop } else { Command::Play }),
+            // Space hushes a preview either way: it's never what you want to hear next.
+            Action::TogglePlay => {
+                self.send(if playing { Command::Stop } else { Command::Play });
+                self.stop_preview();
+            }
             // Stop while stopped: back to the very start (of the song in song
-            // mode, of the pattern in pattern mode).
-            Action::Stop if !playing => self.pending_seek = Some(0.0),
-            Action::Stop => self.send(Command::Stop),
+            // mode, of the pattern in pattern mode). Stop also hushes a preview.
+            Action::Stop if !playing => {
+                self.pending_seek = Some(0.0);
+                self.stop_preview();
+            }
+            Action::Stop => {
+                self.send(Command::Stop);
+                self.stop_preview();
+            }
             Action::Undo => {
                 self.history.undo(&mut self.project);
             }

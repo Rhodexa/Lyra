@@ -514,6 +514,10 @@ pub struct Shared {
     playing: AtomicBool,
     /// Where the listened-to sound is, in seconds (negative: nothing playing).
     listen_at: AtomicU64,
+    /// Previews started (counts `Command::Preview`s taken in), and whether
+    /// one is still sounding: the browser lights its row from these.
+    previews_started: AtomicU32,
+    preview_sounding: AtomicBool,
     peaks: Vec<AtomicU32>,
     triggers: Vec<AtomicU32>,
     master_peak: [AtomicU32; 2],
@@ -527,6 +531,8 @@ impl Shared {
             playhead: AtomicU64::new(0f64.to_bits()),
             playing: AtomicBool::new(false),
             listen_at: AtomicU64::new((-1f64).to_bits()),
+            previews_started: AtomicU32::new(0),
+            preview_sounding: AtomicBool::new(false),
             peaks: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
             triggers: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
             master_peak: [AtomicU32::new(0), AtomicU32::new(0)],
@@ -541,6 +547,13 @@ impl Shared {
 
     pub fn is_playing(&self) -> bool {
         self.playing.load(Relaxed)
+    }
+
+    /// How many previews the engine has started, and whether one still
+    /// sounds. Compare the count with the previews you sent: until they
+    /// match, yours hasn't started yet.
+    pub fn preview_state(&self) -> (u32, bool) {
+        (self.previews_started.load(Relaxed), self.preview_sounding.load(Relaxed))
     }
 
     /// Where the sound being listened to is (seconds into it), if one plays.
@@ -683,6 +696,8 @@ pub struct Engine {
     mix_r: Vec<f32>,
     /// What the browser is auditioning (see `Command::Preview`).
     preview: Option<Box<ChannelSlot>>,
+    /// Frames the preview has been silent (it's dropped after a short while).
+    preview_quiet: usize,
     /// A sound played on its own, and where it is (seconds).
     listen: Option<Box<Listen>>,
     listen_pos: f64,
@@ -730,6 +745,7 @@ pub fn create(sample_rate: f32) -> (Engine, EngineHandle) {
         mix_l: vec![0.0; BLOCK],
         mix_r: vec![0.0; BLOCK],
         preview: None,
+        preview_quiet: 0,
         listen: None,
         listen_pos: 0.0,
         chokes: Vec::with_capacity(64),
@@ -883,6 +899,9 @@ impl Engine {
                     if let Some(old) = self.preview.replace(slot) {
                         self.discard(Trash::Channel(old));
                     }
+                    self.preview_quiet = 0;
+                    self.shared.preview_sounding.store(true, Relaxed);
+                    self.shared.previews_started.fetch_add(1, Relaxed);
                 }
                 Command::SetAudio(lane) => {
                     let old = std::mem::replace(&mut self.audio, lane);
@@ -1085,9 +1104,19 @@ impl Engine {
                 out_l: &mut buf_l[..n],
                 out_r: &mut buf_r[..n],
             });
+            let mut loud = 0.0f32;
             for s in 0..n {
                 self.mix_l[s] += buf_l[s] * 0.8;
                 self.mix_r[s] += buf_r[s] * 0.8;
+                loud = loud.max(buf_l[s].abs()).max(buf_r[s].abs());
+            }
+            // Silent for 50 ms: it's over (one-shots end, a stop has faded).
+            self.preview_quiet = if loud < 1e-5 { self.preview_quiet + n } else { 0 };
+            if self.preview_quiet as f32 > self.sr * 0.05 {
+                if let Some(old) = self.preview.take() {
+                    self.discard(Trash::Channel(old));
+                }
+                self.shared.preview_sounding.store(false, Relaxed);
             }
         }
 
@@ -1422,7 +1451,16 @@ mod tests {
     #[test]
     fn a_bent_note_sends_its_tuning_as_it_goes() {
         // C4 for two beats, bending up 4 semitones over its second beat. One tick = 250 samples.
-        let bend = SeqBend { start: 96, len: 96, channel: 0, note_start: 0, note_key: 60, begin: 0.0, semitones: 4.0, tension: 0.0 };
+        let bend = SeqBend {
+            start: 96,
+            len: 96,
+            channel: 0,
+            note_start: 0,
+            note_key: 60,
+            begin: 0.0,
+            semitones: 4.0,
+            tension: 0.0,
+        };
         let (mut eng, mut h) = create(48_000.0);
         let log = Arc::new(Mutex::new(Vec::new()));
         h.send(Command::AddChannel(ChannelSlot::new(Box::new(Recorder { log: log.clone(), clock: 0 }), 48_000.0)));
@@ -1588,7 +1626,8 @@ mod tests {
         said.lock().unwrap().clear();
         h.send(Command::SetSequence(Box::new(Sequence {
             length: 384,
-            notes: vec![SeqNote { key: 62, ..note(192, 48) }], bends: Vec::new(),
+            notes: vec![SeqNote { key: 62, ..note(192, 48) }],
+            bends: Vec::new(),
         })));
         run(&mut eng, 512);
         let said = said.lock().unwrap();
