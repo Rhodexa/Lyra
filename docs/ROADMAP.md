@@ -19,14 +19,10 @@ The `!` items from the journal, grouped so each session stays in one space.
 Root causes were looked up in the code first; files are named so a session
 starts warm.
 
-1. **The library's preview** (`browser.rs`, `app.rs`, engine `Preview`).
-   The app never sends `Command::StopPreview`, and `previewing` is never
-   cleared, so a preview can't be stopped and its row stays lit forever.
-   Stop (button or key) silences it; clicking the playing row again stops
-   it; the row lights only while it sounds. Then the hint that flashes
-   while a preview plays (`widgets::Hint`: its hover timer restarts if a
-   frame skips the hint). Then *a project's own sounds in the browser*
-   (its `audio/` folder as a section above the library).
+1. ~~**The library's preview**~~ done 2026-11-29: previews stop (Stop,
+   Space, a second click) and the row lights only while one sounds; the
+   song's own folder is the browser's first section. The flashing hint
+   wasn't reproduced: deferred until Rhodexa sees it again (journal).
 2. **Dialogs that don't freeze Lyra** (`files.rs`, 7 `rfd` calls, all
    blocking on the UI thread). Run them off the UI thread (rfd's async
    dialog or a thread + channel), with Lyra dimmed and showing *busy* while
@@ -78,9 +74,6 @@ Editing dialogue and sound effects for an animation, end to end.
 - [ ] **The audio-clip editor, standardised**: it was the editor that started
       the UI cleanup and still isn't on the catalog's widgets and layout.
       The Recorder tab with it.
-- [ ] **A project's own sounds without the global library**: a song's voice
-      lines should be reachable from the browser without first adding them to
-      the global library (the first friction from testing dialogue).
 - [ ] **Recorder: system audio** (what the computer plays: a video, a call),
       which matters more than the microphone. Then hearing the input live
       through the chosen insert while recording.
@@ -108,7 +101,6 @@ Editing dialogue and sound effects for an animation, end to end.
       pattern's tick 0, shows its playhead from the pattern's start (session 3).
 - [ ] Delete many patterns at once (session 3).
 - [ ] The Starter Kit's path is fixed at build time: a packaged binary would lose it.
-- [ ] Library previews can't be stopped, and the hint flashes while one plays (session 1).
 - [ ] Configurable chrome colours (the accent mint and gold): idea from 2026-11-29,
       needs `L_MINT`/`L_AMBER` to become runtime theme values. Not soon.
 

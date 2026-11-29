@@ -17,10 +17,9 @@ no marks would default to not urgent or 'coding teams judges'
 - [ ] No way to delete patterns fast and in mass
 - [ ] Lyra always opens the arbitrary folder Music.
 - [ ] ! Folder dialogue bolcks main Window, making the system believe it stopped working (resposing) when in reality it is awaiting for the file picker
-- [ ] *(from chat, 2026-11-28)* Testing dialogue, I had to add my library of dialogue lines to the global library by hand before I could use it. A project's own sounds should be reachable without that.
 - [ ] ! Sampler is incomplete. Let's finish a proper sampler
 - [ ] ! Tooltip flashes when the library is playing a preview
-  *(Claude, 2026-11-29: I couldn't make it flash with scripted input. The hint hides while the button is down and fades back 0.4 s after; is that the flash, or does it blink over and over while the sound plays? Which hint: the sample's, or another one?)*
+  *(2026-11-29: not reproduced with scripted input. Rhodexa saw it at the very bottom of the library, at low opacity, while a preview played; maybe not the tooltip. Deferred until seen again.)*
 - [ ] Warn quietly about overlaping clips on arranger (a quiet number showing how many clips are **HIDDEN** bahind another??)
 - [ ] ! Cursor position preview on the viewport bar thumbnail
 - [ ] Tap BPM

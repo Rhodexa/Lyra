@@ -4,6 +4,7 @@ Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
 **Library previews (2026-11-29)**
+- [x] *(from chat, 2026-11-28)* A project's own sounds needed adding to the global library first. *→ the browser's first section is the song's own folder (lines, takes, `audio/`), rescanned when you open or save a song (24589d9).*
 - [x] *(Rhodexa)* ! Preview playback in the library had no way to stop it. *→ Stop, Space, or clicking the playing row again; the row's light goes out when the sound ends (f0d2075).*
 
 **Piano roll (2026-11-29)**
