@@ -29,6 +29,7 @@ explains how the pieces fit; this is the quick reference.
 | Place a clip | click an empty spot: a copy of the clip you last clicked (its length, window, fades, gain), or the top bar's pattern if you picked one there |
 | Move / resize / duplicate | drag a clip / drag either end (the left end trims the start, what plays stays put; longer = the pattern repeats) / Shift+drag |
 | Tools (keys in the header) | **Edit**: all of this · **Cut**: click a clip to split it there (the selected ones too) · **Slide**: drag what plays inside a clip (a pattern wraps around, audio stops at its ends); the clip stays put |
+| Buried clips | a quiet **+n** after a track's name: that many clips on the track are completely under others (move the top ones to find them) |
 | Pick a clip's pattern / open it | click a clip / double-click it |
 | Delete | right-click or right-drag, or `Delete` |
 | Select | Ctrl+drag, `Ctrl+A` · duplicate after: `Ctrl+D` / `Ctrl+B` |

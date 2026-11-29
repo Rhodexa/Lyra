@@ -1327,6 +1327,7 @@ impl Playlist {
     fn paint_headers(&self, painter: &egui::Painter, v: &View, r: Rect, p: &Project) {
         let m = theme::m();
         painter.rect_filled(r, cr(0), theme::GROUND);
+        let hidden = hidden_clips(p);
         for (t, track) in p.tracks.iter().enumerate() {
             let y = v.y(t);
             if y > r.bottom() || y + v.track_h < r.top() {
@@ -1341,15 +1342,52 @@ impl Playlist {
             theme::led(painter, led, m.led, lit.then_some(light), false);
             let ink = if lit { theme::TEXT } else { theme::TEXT_DIM };
             let x = led.x + m.led * 0.5 + HEADER_PAD;
+            // Clips buried under others on this track: a quiet "+n" at the end.
+            let mut right = plate.right() - HEADER_PAD;
+            if let Some(&n) = hidden.get(t).filter(|n| **n > 0) {
+                let g = painter.layout_no_wrap(format!("+{n}"), theme::read_bold(m.text_small), theme::INK_DIM);
+                let pill = Rect::from_center_size(
+                    pos2(right - g.size().x * 0.5 - 5.0, plate.center().y),
+                    g.size() + vec2(10.0, 2.0),
+                );
+                painter.rect_filled(pill, cr(3), theme::SUNKEN);
+                painter.galley(pill.center() - g.size() * 0.5, g, theme::INK_DIM);
+                right = pill.left() - 6.0;
+            }
             let mut job = egui::text::LayoutJob::single_section(
                 track.name.clone(),
                 egui::TextFormat { font_id: FontId::proportional(m.text), color: ink, ..Default::default() },
             );
-            job.wrap = egui::text::TextWrapping::truncate_at_width((plate.right() - HEADER_PAD - x).max(0.0));
+            job.wrap = egui::text::TextWrapping::truncate_at_width((right - x).max(0.0));
             let g = painter.layout_job(job);
             painter.with_clip_rect(plate).galley(pos2(x, plate.center().y - g.size().y * 0.5), g, ink);
         }
     }
+}
+
+/// Per track: how many clips are completely covered by clips drawn over
+/// them (later in `p.clips`), so you can't see or grab them.
+pub fn hidden_clips(p: &Project) -> Vec<usize> {
+    let mut hidden = vec![0; p.tracks.len()];
+    for (i, c) in p.clips.iter().enumerate() {
+        // What's on top of it on its track, in order, merged as we go.
+        let mut over: Vec<(u32, u32)> =
+            p.clips[i + 1..].iter().filter(|o| o.track == c.track).map(|o| (o.start, o.end())).collect();
+        over.sort_unstable();
+        let mut covered_to = c.start;
+        for (a, b) in over {
+            if a > covered_to {
+                break;
+            }
+            covered_to = covered_to.max(b);
+        }
+        if covered_to >= c.end() {
+            if let Some(n) = hidden.get_mut(c.track) {
+                *n += 1;
+            }
+        }
+    }
+    hidden
 }
 
 /// The room around a track header's light and name.
@@ -1360,10 +1398,19 @@ const HEADER_PAD: f32 = 8.0;
 fn header_width(ui: &Ui, p: &Project) -> f32 {
     let m = theme::m();
     let font = FontId::proportional(m.text);
+    let hidden = hidden_clips(p);
     let longest = ui.fonts(|f| {
         p.tracks
             .iter()
-            .map(|t| f.layout_no_wrap(t.name.clone(), font.clone(), Color32::WHITE).size().x)
+            .enumerate()
+            .map(|(t, track)| {
+                let name = f.layout_no_wrap(track.name.clone(), font.clone(), Color32::WHITE).size().x;
+                // Room for the "+n" of buried clips too (see `paint_headers`).
+                let pill = hidden.get(t).filter(|n| **n > 0).map_or(0.0, |n| {
+                    f.layout_no_wrap(format!("+{n}"), theme::read_bold(m.text_small), Color32::WHITE).size().x + 16.0
+                });
+                name + pill
+            })
             .fold(0.0, f32::max)
     });
     (HEADER_PAD + m.led + HEADER_PAD + longest + HEADER_PAD).clamp(HEADER_MIN, HEADER_MAX)
@@ -1561,6 +1608,22 @@ fn paint_audio(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clips_buried_under_others_are_counted_per_track() {
+        let mut p = Project::default();
+        let pat = p.add_pattern();
+        let id = p.patterns[pat].id;
+        let at = |track, start, len| Clip::of_pattern(id, track, start, len);
+        p.add_clip(at(0, 100, 50)); // buried: two clips on top cover it together
+        p.add_clip(at(0, 300, 50)); // peeks out past the clip over it
+        p.add_clip(at(1, 0, 400)); // other track: covers nothing on track 0
+        p.add_clip(at(0, 80, 40));
+        p.add_clip(at(0, 120, 200));
+        let hidden = hidden_clips(&p);
+        assert_eq!(hidden[0], 1);
+        assert_eq!(hidden[1], 0);
+    }
 
     #[test]
     fn the_gain_grip_stays_on_screen() {
