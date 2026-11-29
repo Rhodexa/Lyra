@@ -59,6 +59,8 @@ pub enum Action {
     Backspace,
     /// Home / End: to the start / the end (step input's cursor).
     Home,
+    /// F: slide the editor's view to the playhead ("find the playhead").
+    FindPlayhead,
     End,
     /// Remove notes that double another (same moment, same note or an octave
     /// apart), keeping the lowest or the highest of each (piano roll).
@@ -293,6 +295,7 @@ impl Keyboard {
                 Key::F5 => out.push(Action::ToggleBottom),
                 Key::F9 => out.push(Action::ToggleMixer),
                 Key::L => out.push(Action::ToggleSongMode),
+                Key::F => out.push(Action::FindPlayhead),
                 _ => {}
             }
         }

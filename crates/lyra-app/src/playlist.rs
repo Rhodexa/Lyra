@@ -141,6 +141,8 @@ pub struct Playlist {
     selection: Vec<usize>,
     /// The loop region (song ticks), if one is drawn; see `timeline::loop_span`.
     pub looped: Option<(u32, u32)>,
+    /// F was pressed: slide the view to the playhead on the next frame.
+    reveal: bool,
     /// A MIDI file dropped on the arrangement (file, tick, track): the app
     /// reads it in there (and reports trouble).
     pub dropped_midi: Option<(std::path::PathBuf, u32, usize)>,
@@ -158,6 +160,7 @@ impl Default for Playlist {
             snap: TICKS_PER_BAR,
             selection: Vec::new(),
             looped: None,
+            reveal: false,
             dropped_midi: None,
             drag: Drag::None,
             clicks: timeline::Clicks::default(),
@@ -371,6 +374,7 @@ impl Playlist {
     pub fn action(&mut self, a: Action, p: &mut Project, h: &mut History) -> bool {
         self.selection.retain(|&i| i < p.clips.len());
         match a {
+            Action::FindPlayhead => self.reveal = true,
             Action::SelectAll => self.selection = (0..p.clips.len()).collect(),
             Action::Deselect => self.selection.clear(),
             Action::Delete | Action::Backspace if !self.selection.is_empty() => {
@@ -475,6 +479,10 @@ impl Playlist {
             _ => None,
         };
         let overview = Overview { rect: overview_r, area: grid, lock: overview_lock, content: song_len };
+        if std::mem::take(&mut self.reveal) {
+            // F: the playhead a quarter of the way in, so you see what's coming.
+            self.time.scroll = (playhead as f32 - self.time.visible(grid) * 0.25).max(0.0);
+        }
 
         let input = timeline::Input::read(ui, rect);
         let Input {
@@ -767,20 +775,26 @@ impl Playlist {
         }
         self.paint_headers(&ui.painter_at(headers), &view, headers, p);
         let painter = ui.painter_at(overview_r);
-        overview.paint(&painter, &self.time, matches!(self.drag, Drag::Overview(_)), || {
-            for c in &p.clips {
-                let x0 = overview.x_of(&self.time, c.start as f32);
-                let x1 = overview.x_of(&self.time, c.end() as f32);
-                let y = overview_r.top()
-                    + 3.0
-                    + (c.track as f32 / p.tracks.len().max(1) as f32) * (overview_r.height() - 6.0);
-                painter.rect_filled(
-                    Rect::from_min_max(pos2(x0, y), pos2(x1.max(x0 + 1.0), y + 2.0)),
-                    cr(0),
-                    clip_light(p, c).mid.gamma_multiply(0.8),
-                );
-            }
-        });
+        overview.paint(
+            &painter,
+            &self.time,
+            matches!(self.drag, Drag::Overview(_)),
+            Some((playhead as f32, playing)),
+            || {
+                for c in &p.clips {
+                    let x0 = overview.x_of(&self.time, c.start as f32);
+                    let x1 = overview.x_of(&self.time, c.end() as f32);
+                    let y = overview_r.top()
+                        + 3.0
+                        + (c.track as f32 / p.tracks.len().max(1) as f32) * (overview_r.height() - 6.0);
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(x0, y), pos2(x1.max(x0 + 1.0), y + 2.0)),
+                        cr(0),
+                        clip_light(p, c).mid.gamma_multiply(0.8),
+                    );
+                }
+            },
+        );
         vbar.paint(&ui.painter_at(frame.vbar), &self.rows(grid, p.tracks.len()), matches!(self.drag, Drag::VBar(_)));
         timeline::paint_ruler(&on_time, &self.time, ruler, song_len, Some((playhead as f32, playing)), grid);
         if let Some(range) = self.looped {

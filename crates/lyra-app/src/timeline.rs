@@ -216,8 +216,17 @@ impl Overview {
     }
 
     /// The track, then `mini` (the content's miniature), then the window over
-    /// it: the miniature never covers the thumb.
-    pub fn paint(&self, painter: &Painter, v: &TimeView, hot: bool, mini: impl FnOnce()) {
+    /// it: the miniature never covers the thumb. Then the playhead `(tick,
+    /// playing)` as a thin gold line, over everything, so you always see
+    /// where you are (bright while playing, dim when stopped).
+    pub fn paint(
+        &self,
+        painter: &Painter,
+        v: &TimeView,
+        hot: bool,
+        playhead: Option<(f32, bool)>,
+        mini: impl FnOnce(),
+    ) {
         paint_track(painter, self.rect);
         mini();
         let thumb = self.thumb(v);
@@ -231,6 +240,11 @@ impl Overview {
                 egui::Rangef::new(y.min + h, y.max - h),
                 stroke(2.0, if hot { theme::INK } else { theme::INK_DIM }),
             );
+        }
+        if let Some((tick, playing)) = playhead {
+            let x = self.x_of(v, tick).clamp(self.rect.left() + 1.0, self.rect.right() - 1.0);
+            let ink = if playing { theme::GOLD } else { theme::GOLD.gamma_multiply(0.6) };
+            painter.vline(x, self.rect.y_range(), stroke(2.0, ink));
         }
     }
 

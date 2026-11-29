@@ -1399,6 +1399,7 @@ fn is_edit(a: Action) -> bool {
             | Action::Delete
             | Action::Backspace
             | Action::Home
+            | Action::FindPlayhead
             | Action::ToggleTyping
             | Action::End
             | Action::SelectAll

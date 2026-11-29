@@ -132,6 +132,8 @@ pub struct PianoRoll {
     selection: Vec<usize>,
     /// The loop region (pattern ticks), if one is drawn; see `timeline::loop_span`.
     pub looped: Option<(u32, u32)>,
+    /// F was pressed: slide the view to the playhead on the next frame.
+    reveal: bool,
     /// Default lengths for new notes: [drum channels, melodic channels].
     last_len: [u32; 2],
     last_vel: f32,
@@ -169,6 +171,7 @@ impl Default for PianoRoll {
             show_ghosts: true,
             selection: Vec::new(),
             looped: None,
+            reveal: false,
             last_len: [TICKS_PER_STEP, TICKS_PER_STEP * 2],
             last_vel: 0.8,
             last_tension: 0.0,
@@ -350,6 +353,10 @@ impl PianoRoll {
             self.toggle_typing();
             return true;
         }
+        if a == Action::FindPlayhead {
+            self.reveal = true;
+            return true;
+        }
         if self.typing.is_some() && self.typing_action(a, p, h, pat, id) {
             return true;
         }
@@ -505,6 +512,10 @@ impl PianoRoll {
             _ => None,
         };
         let overview = Overview { rect: overview_r, area: grid, lock: overview_lock, content: pattern_ticks };
+        if std::mem::take(&mut self.reveal) {
+            // F: the playhead a quarter of the way in, so you see what's coming.
+            self.time.scroll = (playhead as f32 - self.time.visible(grid) * 0.25).max(0.0);
+        }
         let over_bars = pos.is_some_and(|p| overview_r.contains(p) || vbar.rect.contains(p));
 
         // ── Wheel ──
@@ -722,7 +733,7 @@ impl PianoRoll {
         }
         let painter = ui.painter_at(overview_r);
         // A tiny silhouette of the channel's notes, so you can see where things are.
-        overview.paint(&painter, &self.time, matches!(self.drag, Drag::Overview(_)), || {
+        overview.paint(&painter, &self.time, matches!(self.drag, Drag::Overview(_)), Some((play, playing)), || {
             for n in p.patterns[pat].notes(ch_id) {
                 let x0 = overview.x_of(&self.time, n.start as f32);
                 let x1 = overview.x_of(&self.time, (n.start + n.len) as f32);
