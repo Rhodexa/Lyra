@@ -23,7 +23,6 @@ no marks would default to not urgent or 'coding teams judges'
 *Things you wish Lyra did.*
 - [ ] *(from chat, 2026-11-23, later)* Sit down and make reaching both areas (top and bottom) and their editors easy, now that the toolbar only opens panels.
 
-- [ ] *(from chat, 2026-11-26)* The playhead in Lyra's eye colours, with a head triangle twice as wide (the arranger's and the roll's: they share `timeline`).
 
 ## Questions for Claude
 

@@ -3,6 +3,9 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**Piano roll (2026-11-29)**
+- [x] *(from chat, 2026-11-26)* The playhead in Lyra's eye colours, with a head triangle twice as wide. *→ gold (`theme::GOLD`), ±10 px, in every editor: one painter, `timeline::paint_playhead` (175289a).*
+
 **Gap borders (2026-11-28)**
 - [x] *(Rhodexa)* Arrangement and piano roll: elements intersect the scroll bars and draw outside their boxes; the scroll bars have no padding around them. *→ both are built on `timeline::Frame`: overview, ruler + grid, headers, the bar (and the roll's lane) are cells one gap apart on the ground, each painted through a painter clipped to it; the bars are sunken cells, the gaps are their padding (bc0e1fb).*
 - [x] *(Rhodexa)* The piano roll still used the old grip. *→ one grip for every seam, `widgets::gap_grip`: the gap itself lights (ad2033c).*
