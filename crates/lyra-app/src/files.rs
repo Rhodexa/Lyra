@@ -13,7 +13,11 @@ use std::path::{Path, PathBuf};
 
 /// `$XDG_DATA_HOME`, else `~/.local/share`.
 pub fn xdg_data_home() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"))
+    // Empty counts as unset (the XDG spec), never a folder relative to wherever Lyra runs.
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/share"))
 }
 
 /// `$XDG_DATA_HOME/lyra`, else `~/.local/share/lyra`.
@@ -34,15 +38,51 @@ fn last_project_file() -> PathBuf {
     data_dir().join("last-project")
 }
 
-/// Where dialogs start: ~/Music/Lyra if it can exist, else home.
-fn default_dir() -> PathBuf {
-    let music = home().join("Music");
-    let dir = music.join("Lyra");
-    if music.is_dir() && std::fs::create_dir_all(&dir).is_ok() {
-        dir
-    } else {
-        home()
-    }
+fn last_folder_file() -> PathBuf {
+    data_dir().join("last-folder")
+}
+
+/// Where dialogs start: the song's own folder, else the folder you last
+/// picked something in, else ~/Music (if there is one), else home.
+pub fn start_dir(song: Option<&Path>) -> PathBuf {
+    let last = || std::fs::read_to_string(last_folder_file()).ok().map(|s| PathBuf::from(s.trim()));
+    song.map(folder_of)
+        .filter(|d| d.is_dir())
+        .or_else(|| last().filter(|d| d.is_dir()))
+        .or_else(|| Some(home().join("Music")).filter(|d| d.is_dir()))
+        .unwrap_or_else(home)
+}
+
+/// Remember where a dialog's answer was (a file's folder, or the folder itself).
+pub fn remember_folder(picked: &Path) {
+    let dir = if picked.is_dir() { picked } else { picked.parent().unwrap_or(picked) };
+    let _ = std::fs::create_dir_all(data_dir());
+    let _ = std::fs::write(last_folder_file(), dir.to_string_lossy().as_bytes());
+}
+
+/// A file dialog, run on its own thread so the window keeps answering the
+/// desktop while it's open (a dialog on the UI thread made Lyra look hung).
+/// The answer arrives on the channel: None if cancelled.
+pub fn in_background(
+    pick: impl FnOnce() -> Option<PathBuf> + Send + 'static,
+) -> std::sync::mpsc::Receiver<Option<PathBuf>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // `LYRA_DIALOG_ANSWER` (dev switch): no dialog; after 1.5 s, answer this
+        // path (empty: cancel). Lets scripts test what waits on a dialog.
+        let picked = match std::env::var_os("LYRA_DIALOG_ANSWER") {
+            Some(answer) => {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                Some(PathBuf::from(answer)).filter(|p| !p.as_os_str().is_empty())
+            }
+            None => pick(),
+        };
+        if let Some(p) = &picked {
+            remember_folder(p);
+        }
+        let _ = tx.send(picked);
+    });
+    rx
 }
 
 /// The folder a song file sits in, as a full path.
@@ -233,21 +273,22 @@ pub fn backup(project: &Project) {
     }
 }
 
-/// Native "Open" dialog (through the desktop portal). Blocks the UI while
-/// open; the audio thread keeps playing.
-pub fn pick_open() -> Option<PathBuf> {
+// The dialogs below block whoever calls them: call them through `in_background`.
+
+/// Native "Open" dialog (through the desktop portal).
+pub fn pick_open(start: PathBuf) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title("Open project")
         .add_filter("Lyra project", &[file::EXTENSION])
-        .set_directory(default_dir())
+        .set_directory(start)
         .pick_file()
 }
 
-pub fn pick_save(suggested: &str) -> Option<PathBuf> {
+pub fn pick_save(suggested: &str, start: PathBuf) -> Option<PathBuf> {
     let path = rfd::FileDialog::new()
         .set_title("Save project")
         .add_filter("Lyra project", &[file::EXTENSION])
-        .set_directory(default_dir())
+        .set_directory(start)
         .set_file_name(format!("{suggested}.{}", file::EXTENSION))
         .save_file()?;
     Some(if path.extension().is_some_and(|e| e == file::EXTENSION) {
@@ -258,11 +299,11 @@ pub fn pick_save(suggested: &str) -> Option<PathBuf> {
 }
 
 /// "Export WAV" dialog: where the render goes.
-pub fn pick_export(suggested: &str) -> Option<PathBuf> {
+pub fn pick_export(suggested: &str, start: PathBuf) -> Option<PathBuf> {
     let path = rfd::FileDialog::new()
         .set_title("Export WAV")
         .add_filter("WAV audio", &["wav"])
-        .set_directory(default_dir())
+        .set_directory(start)
         .set_file_name(format!("{suggested}.wav"))
         .save_file()?;
     Some(if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
@@ -274,11 +315,11 @@ pub fn pick_export(suggested: &str) -> Option<PathBuf> {
 
 /// "Export stems" dialog: the folder the stems go into.
 /// "Export … as MIDI": where the `.mid` goes.
-pub fn pick_save_midi(suggested: &str) -> Option<PathBuf> {
+pub fn pick_save_midi(suggested: &str, start: PathBuf) -> Option<PathBuf> {
     let path = rfd::FileDialog::new()
         .set_title("Export MIDI")
         .add_filter("MIDI file", &["mid", "midi"])
-        .set_directory(default_dir())
+        .set_directory(start)
         .set_file_name(format!("{suggested}.mid"))
         .save_file()?;
     let midi = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mid") || e.eq_ignore_ascii_case("midi"));
@@ -286,16 +327,16 @@ pub fn pick_save_midi(suggested: &str) -> Option<PathBuf> {
 }
 
 /// "Import MIDI…": a `.mid` to read.
-pub fn pick_open_midi() -> Option<PathBuf> {
+pub fn pick_open_midi(start: PathBuf) -> Option<PathBuf> {
     rfd::FileDialog::new()
         .set_title("Import MIDI")
         .add_filter("MIDI file", &["mid", "midi"])
-        .set_directory(default_dir())
+        .set_directory(start)
         .pick_file()
 }
 
-pub fn pick_folder(title: &str) -> Option<PathBuf> {
-    rfd::FileDialog::new().set_title(title).set_directory(default_dir()).pick_folder()
+pub fn pick_folder(title: &str, start: PathBuf) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title(title).set_directory(start).pick_folder()
 }
 
 /// The folders you added to the browser (one path per line in
@@ -322,6 +363,15 @@ pub fn display_name(path: Option<&Path>) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn dialogs_start_in_the_songs_folder() {
+        let dir = std::env::temp_dir().join("lyra-start-dir-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(start_dir(Some(&dir.join("Song.lyra"))), dir);
+        // A song whose folder is gone falls back to somewhere that exists.
+        assert!(start_dir(Some(Path::new("/nowhere/at/all/Song.lyra"))).is_dir());
+    }
     use super::*;
 
     #[test]

@@ -70,12 +70,23 @@ pub fn is_bundled(name: &str) -> bool {
     name.starts_with(BUNDLED)
 }
 
-/// Where Lyra's own samples live.
+/// Where Lyra's own samples live: `$LYRA_ASSETS`, else an `assets/` beside
+/// the program or in `../share/lyra/` (a packaged Lyra), else the source
+/// tree it was built from (`cargo run`). Looked up once.
 pub fn bundled_root() -> PathBuf {
-    std::env::var_os("LYRA_ASSETS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets")))
-        .join("samples")
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        if let Some(dir) = std::env::var_os("LYRA_ASSETS") {
+            return PathBuf::from(dir).join("samples");
+        }
+        let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+        let packaged = exe_dir.into_iter().flat_map(|d| [d.join("assets"), d.join("../share/lyra/assets")]);
+        packaged
+            .map(|a| a.join("samples"))
+            .find(|s| s.is_dir())
+            .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/samples")))
+    })
+    .clone()
 }
 
 /// Your own library folder.

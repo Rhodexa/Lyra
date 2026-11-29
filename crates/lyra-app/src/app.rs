@@ -63,6 +63,8 @@ pub struct UiState {
     pub preview: Option<String>,
     pub previewing: Option<String>,
     pub stop_preview: bool,
+    /// "+ Add folder…" was clicked: the app opens the dialog.
+    pub add_folder: bool,
     /// The browser panel on the left (F4).
     pub show_browser: bool,
     /// The mixer track whose effects are shown.
@@ -133,6 +135,7 @@ impl Default for UiState {
             preview: None,
             previewing: None,
             stop_preview: false,
+            add_folder: false,
             show_browser: true,
             mixer_selected: 1,
             effect: None,
@@ -185,6 +188,8 @@ pub struct LyraApp {
     /// The song file the browser's library was last scanned for (its
     /// folder is the browser's first section).
     library_for: Option<std::path::PathBuf>,
+    /// The file dialog that's open, if one is (see `Ask`).
+    dialog: Option<(Ask, std::sync::mpsc::Receiver<Option<std::path::PathBuf>>)>,
     /// Decoded samples (shared with samplers on the audio thread).
     samples: crate::samples::Samples,
     frame_count: u64,
@@ -249,6 +254,26 @@ enum Leave {
     Open,
     OpenBackup,
     Quit,
+}
+
+/// What a file dialog's answer is for. The dialog runs on its own thread
+/// (`files::in_background`); its answer is acted on when it arrives.
+enum Ask {
+    Open,
+    Save(AfterSave),
+    Export { stems: bool },
+    ExportData,
+    Midi(crate::midi::Export),
+    ImportMidi,
+    AddFolder,
+}
+
+/// What happens once a Save as… dialog has saved.
+#[derive(Clone, Copy)]
+enum AfterSave {
+    Nothing,
+    Leave(Leave),
+    Collect,
 }
 
 /// An export in progress: the render runs on a thread (it takes seconds),
@@ -317,6 +342,7 @@ impl LyraApp {
             playhead: 0.0,
             previews_sent: 0,
             library_for: None,
+            dialog: None,
             samples: crate::samples::Samples::default(),
             frame_count: 0,
             raising: None,
@@ -464,9 +490,8 @@ impl LyraApp {
                 self.notify("New project", false);
             }
             Leave::Open => {
-                if let Some(path) = files::pick_open() {
-                    self.open(path);
-                }
+                let start = files::start_dir(self.path.as_deref());
+                self.ask(Ask::Open, move || files::pick_open(start));
             }
             Leave::OpenBackup => match files::load(&files::backup_path()) {
                 Ok(p) => {
@@ -551,10 +576,9 @@ impl LyraApp {
         if let Some(save) = answer {
             self.leaving = None;
             if save {
-                self.save(false);
-                if self.dirty() {
-                    return; // the save dialog was cancelled (or failed): stay
-                }
+                // Leaves once saved; a cancelled or failed save stays.
+                self.save(ctx, false, AfterSave::Leave(how));
+                return;
             }
             self.left(ctx, how);
         }
@@ -580,12 +604,18 @@ impl LyraApp {
             return;
         }
         let name = files::display_name(self.path.as_deref());
-        let target = if stems {
-            files::pick_folder("Export stems: pick a folder").map(|d| d.join(format!("{name} stems")))
+        let start = files::start_dir(self.path.as_deref());
+        if stems {
+            self.ask(Ask::Export { stems }, move || files::pick_folder("Export stems: pick a folder", start));
         } else {
-            files::pick_export(&name)
-        };
-        let Some(target) = target else { return }; // dialog cancelled
+            self.ask(Ask::Export { stems }, move || files::pick_export(&name, start));
+        }
+    }
+
+    /// The export's dialog answered: render on a thread.
+    fn export_to(&mut self, stems: bool, picked: std::path::PathBuf) {
+        let name = files::display_name(self.path.as_deref());
+        let target = if stems { picked.join(format!("{name} stems")) } else { picked };
         let project = self.project.clone();
         let progress = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counter = progress.clone();
@@ -790,7 +820,12 @@ impl LyraApp {
             self.notify("No notes there to export", true);
             return;
         };
-        let Some(path) = files::pick_save_midi(&crate::render::file_safe(&export.name)) else { return };
+        let (name, start) = (crate::render::file_safe(&export.name), files::start_dir(self.path.as_deref()));
+        self.ask(Ask::Midi(export), move || files::pick_save_midi(&name, start));
+    }
+
+    /// The MIDI export's dialog answered: write the file.
+    fn export_midi_to(&mut self, export: crate::midi::Export, path: std::path::PathBuf) {
         let bytes = crate::midi::write(&export.name, self.project.bpm, export.length, &export.tracks);
         match std::fs::write(&path, bytes) {
             Ok(()) => {
@@ -835,13 +870,20 @@ impl LyraApp {
             return;
         }
         let title = files::display_name(self.path.as_deref());
-        let dir = match &self.path {
-            Some(path) => crate::report::default_folder(path, &title),
-            None => match files::pick_folder("Export data: pick a folder") {
-                Some(d) => d.join(format!("{title} data")),
-                None => return,
-            },
-        };
+        match &self.path {
+            Some(path) => {
+                let dir = crate::report::default_folder(path, &title);
+                self.export_data_to(dir);
+            }
+            None => {
+                let start = files::start_dir(None);
+                self.ask(Ask::ExportData, move || files::pick_folder("Export data: pick a folder", start));
+            }
+        }
+    }
+
+    fn export_data_to(&mut self, dir: std::path::PathBuf) {
+        let title = files::display_name(self.path.as_deref());
         let project = self.project.clone();
         let progress = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counter = progress.clone();
@@ -868,13 +910,23 @@ impl LyraApp {
         }
     }
 
-    fn save(&mut self, choose: bool) {
-        let path = match (&self.path, choose) {
-            (Some(p), false) => Some(p.clone()),
-            _ => files::pick_save(&files::display_name(self.path.as_deref())),
-        };
-        let Some(path) = path else { return }; // dialog cancelled
-                                               // Recordings kept before the song had a folder move into its audio/ now.
+    /// Save (asking where first if the song has no file yet, or `choose`),
+    /// then do `then`.
+    fn save(&mut self, ctx: &egui::Context, choose: bool, then: AfterSave) {
+        match (&self.path, choose) {
+            (Some(p), false) => {
+                let path = p.clone();
+                self.save_to(ctx, path, then);
+            }
+            _ => {
+                let (name, start) = (files::display_name(self.path.as_deref()), files::start_dir(self.path.as_deref()));
+                self.ask(Ask::Save(then), move || files::pick_save(&name, start));
+            }
+        }
+    }
+
+    fn save_to(&mut self, ctx: &egui::Context, path: std::path::PathBuf, then: AfterSave) {
+        // Recordings kept before the song had a folder move into its audio/ now.
         if let Err(e) = files::adopt_recordings(&mut self.project, &path) {
             self.notify(&e, true);
         }
@@ -884,25 +936,74 @@ impl LyraApp {
                 self.saved = self.project.clone();
                 self.notify(&format!("Saved {}", files::display_name(Some(&path))), false);
                 self.path = Some(path);
+                match then {
+                    AfterSave::Nothing => {}
+                    AfterSave::Leave(how) => self.left(ctx, how),
+                    AfterSave::Collect => self.collect(ctx),
+                }
             }
             Err(e) => self.notify(&e, true),
+        }
+    }
+
+    /// Open a file dialog on its own thread; its answer is handled in
+    /// `poll_dialog`. One at a time.
+    fn ask(&mut self, ask: Ask, pick: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) {
+        if self.dialog.is_none() {
+            self.dialog = Some((ask, files::in_background(pick)));
+        }
+    }
+
+    /// The open dialog's answer, once it comes (None: still open or cancelled).
+    fn poll_dialog(&mut self, ctx: &egui::Context) {
+        let Some((_, rx)) = &self.dialog else { return };
+        let picked = match rx.try_recv() {
+            Ok(picked) => picked,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let (ask, _) = self.dialog.take().expect("checked above");
+        let Some(path) = picked else { return }; // cancelled
+        match ask {
+            Ask::Open => self.open(path),
+            Ask::Save(then) => self.save_to(ctx, path, then),
+            Ask::Export { stems } => self.export_to(stems, path),
+            Ask::ExportData => {
+                let title = files::display_name(self.path.as_deref());
+                self.export_data_to(path.join(format!("{title} data")));
+            }
+            Ask::Midi(export) => self.export_midi_to(export, path),
+            Ask::ImportMidi => {
+                let row = crate::midi::free_track(&self.project);
+                self.import_midi(&path, Midi::Song { at: 0, track: row });
+            }
+            Ask::AddFolder => {
+                let mut folders = files::browser_folders();
+                if !folders.contains(&path) {
+                    folders.push(path);
+                    files::set_browser_folders(&folders);
+                }
+                self.ui.rescan = true;
+            }
         }
     }
 
     /// Collect: the song's folder gets a copy of every file it uses from
     /// elsewhere, and the song is saved pointing at them. An unsaved song is
     /// saved first (it needs a folder).
-    fn collect(&mut self) {
-        if self.path.is_none() {
-            self.save(true);
-        }
-        let Some(path) = self.path.clone() else { return };
+    fn collect(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.path.clone() else {
+            return self.save(ctx, true, AfterSave::Collect);
+        };
         let before = self.project.clone();
         match files::collect(&mut self.project, &path) {
             Ok((_, 0)) if self.project == before => self.notify("Every file is already in the song's folder", false),
             Ok((copied, missing)) => {
                 if self.project != before {
-                    self.save(false);
+                    self.save(ctx, false, AfterSave::Nothing);
                 }
                 let lost =
                     if missing > 0 { format!(" · {missing} missing, left as they were") } else { String::new() };
@@ -1066,6 +1167,10 @@ impl LyraApp {
                 }
                 Err(err) => self.notify(&err, true),
             }
+        }
+        if std::mem::take(&mut self.ui.add_folder) {
+            let start = files::start_dir(self.path.as_deref());
+            self.ask(Ask::AddFolder, move || files::pick_folder("Add a folder of sounds to the browser", start));
         }
         if std::mem::take(&mut self.ui.stop_preview) {
             self.stop_preview();
@@ -1241,9 +1346,9 @@ impl LyraApp {
             Action::NewProject => self.leave(ctx, Leave::New),
             Action::OpenProject => self.leave(ctx, Leave::Open),
             Action::OpenBackup => self.leave(ctx, Leave::OpenBackup),
-            Action::Save => self.save(false),
-            Action::SaveAs => self.save(true),
-            Action::Collect => self.collect(),
+            Action::Save => self.save(ctx, false, AfterSave::Nothing),
+            Action::SaveAs => self.save(ctx, true, AfterSave::Nothing),
+            Action::Collect => self.collect(ctx),
             Action::ExportWav | Action::ExportStems => self.export(a == Action::ExportStems),
             Action::ExportData => self.export_data(),
             Action::ExportNotesMidi | Action::ExportBarsMidi | Action::ExportPatternMidi => self.export_midi(a),
@@ -1263,10 +1368,8 @@ impl LyraApp {
                 self.listening_to = None;
             }
             Action::ImportMidi => {
-                if let Some(path) = files::pick_open_midi() {
-                    let row = crate::midi::free_track(&self.project);
-                    self.import_midi(&path, Midi::Song { at: 0, track: row });
-                }
+                let start = files::start_dir(self.path.as_deref());
+                self.ask(Ask::ImportMidi, move || files::pick_open_midi(start));
             }
             Action::ContextMenu => {
                 self.context_menu = ctx.input(|i| i.pointer.hover_pos());
@@ -1401,6 +1504,7 @@ impl eframe::App for LyraApp {
         self.read_engine();
         self.housekeeping(ctx);
         self.poll_export(ctx);
+        self.poll_dialog(ctx);
         let (playing, playhead) =
             self.engine.as_ref().map_or((false, 0.0), |e| (e.shared().is_playing(), e.shared().playhead()));
         self.playhead = playhead;
@@ -1415,6 +1519,9 @@ impl eframe::App for LyraApp {
         }
         self.ask_to_save(ctx);
         let mut actions = self.keyboard.poll(ctx);
+        if self.dialog.is_some() {
+            actions.clear(); // a file dialog is open: Lyra waits for it (see `dialog_veil`)
+        }
         self.dev.frame(ctx);
         if std::mem::take(&mut self.dev.autoplay) && !playing {
             actions.push(Action::TogglePlay);
@@ -1478,6 +1585,7 @@ impl eframe::App for LyraApp {
         } else {
             self.windows(ctx);
         }
+        self.dialog_veil(ctx);
 
         // Bring a window forward when something asked for it ("open the piano
         // roll" on an already-open piano roll should show it, not do nothing).
@@ -1922,6 +2030,22 @@ impl LyraApp {
         }
     }
 
+    /// While a file dialog is open, Lyra dims and takes no clicks (the
+    /// status bar says what it's waiting for). It still repaints and answers
+    /// the desktop, so it never looks hung.
+    fn dialog_veil(&self, ctx: &egui::Context) {
+        if self.dialog.is_none() {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let status_h = theme::m().text_small + 12.0;
+        let veil = egui::Rect::from_min_max(screen.min, egui::pos2(screen.right(), screen.bottom() - status_h));
+        egui::Area::new(Id::new("dialog-veil")).order(egui::Order::Foreground).fixed_pos(veil.min).show(ctx, |ui| {
+            ui.allocate_rect(veil, egui::Sense::click_and_drag());
+            ui.painter().rect_filled(veil, 0.0, egui::Color32::from_black_alpha(120));
+        });
+    }
+
     fn status_bar(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let items = self.context_items();
         egui::TopBottomPanel::bottom("status").show_separator_line(false)
@@ -1948,6 +2072,17 @@ impl LyraApp {
                         ui.painter().rect_filled(lit, theme::cr(2), theme::L_MINT.mid);
                         ui.label(RichText::new(format!("{:>3.0} %", f * 100.0)).font(egui::FontId::monospace(12.0)).color(theme::INK_DIM));
                         ui.add_space(12.0);
+                    }
+                    // A file dialog is open: say so, so a dimmed Lyra never looks stuck.
+                    if self.dialog.is_some() {
+                        let t = ui.input(|i| i.time);
+                        let pulse = 0.4 + 0.6 * (0.5 + 0.5 * (t * std::f64::consts::TAU * 1.1).sin()) as f32;
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 5.0, theme::outline_of(theme::L_AMBER.mid));
+                        ui.painter().circle_filled(dot.center(), 3.5, theme::L_AMBER.mid.gamma_multiply(pulse));
+                        ui.label(RichText::new("Waiting for the file dialog…").font(theme::read(12.0)).color(theme::INK_DIM));
+                        ui.add_space(12.0);
+                        ctx.request_repaint_after(Duration::from_millis(50));
                     }
                     // A short message (saved, opened, errors) for a few seconds.
                     if let Some((text, error, at)) = &self.toast {

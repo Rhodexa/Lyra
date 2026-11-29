@@ -110,14 +110,7 @@ fn files(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState) {
             if crate::widgets::wide_key(ui, "+ Add folder…", "Show another folder of sounds here (Lyra remembers it)")
                 .clicked()
             {
-                if let Some(dir) = crate::files::pick_folder("Add a folder of sounds to the browser") {
-                    let mut folders = crate::files::browser_folders();
-                    if !folders.contains(&dir) {
-                        folders.push(dir);
-                        crate::files::set_browser_folders(&folders);
-                    }
-                    st.rescan = true;
-                }
+                st.add_folder = true; // the app opens the dialog (off the UI thread)
             }
         }
     });
