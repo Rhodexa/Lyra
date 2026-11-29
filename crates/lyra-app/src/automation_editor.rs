@@ -18,7 +18,6 @@
 //! moves turns its own knob that far (the readout shows the first one's value).
 
 use crate::app::UiState;
-use crate::widgets::Hint;
 use crate::flex::{self, Grow, Px};
 use crate::keys::Action;
 use crate::playlist::SNAPS;
@@ -26,6 +25,7 @@ use crate::theme::{self, cr, stroke};
 use crate::timeline::{self, TimeView, Wheel};
 use crate::waveform;
 use crate::widgets;
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, CursorIcon, FontId, Pos2, Rect, RichText, Sense, Ui};
 use lyra_model::{AutomationId, History, Point, Project, Source, TICKS_PER_BAR, TICKS_PER_STEP};
 

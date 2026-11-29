@@ -6,10 +6,10 @@
 //! the controls say what they are, and every one has a hover hint.
 
 use crate::app::UiState;
-use crate::widgets::Hint;
 use crate::keys::Action;
 use crate::rack::tracked;
 use crate::theme;
+use crate::widgets::Hint;
 use crate::widgets::{self, module, Icon, Legend};
 use egui::{vec2, Align, Layout, Sense, Ui};
 use lyra_model::{History, Project, STEPS_PER_BAR, TICKS_PER_STEP};
@@ -109,8 +109,15 @@ pub fn show(
         // Where the typing keyboard plays.
         module(ui, |ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            if widgets::button_reach(ui, vec2(small, small), reach, Legend::Icon(Icon::Minus), None, "Octave down  ( - )")
-                .clicked()
+            if widgets::button_reach(
+                ui,
+                vec2(small, small),
+                reach,
+                Legend::Icon(Icon::Minus),
+                None,
+                "Octave down  ( - )",
+            )
+            .clicked()
             {
                 actions.push(Action::Octave(-1));
             }

@@ -7,10 +7,10 @@
 //! to reset. Strip lights mute. Effects run top to bottom.
 
 use crate::app::UiState;
-use crate::widgets::Hint;
 use crate::rack::tracked;
 use crate::theme::{self, cr, hex};
 use crate::widgets;
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
 use lyra_model::{EffectSlot, History, Project};
 use lyra_plugin::{Curve, ParamInfo};
@@ -50,7 +50,8 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState) {
         // Strips fit the height they're given (the bottom area can be resized):
         // the fader keeps its size, the lower part takes what's left, so the
         // names, anchored at the bottom, always end inside the strip.
-        let gutter = ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_inner_margin + ui.spacing().scroll.bar_outer_margin;
+        let gutter =
+            ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_inner_margin + ui.spacing().scroll.bar_outer_margin;
         let strip_h = (ui.available_height() - gutter).clamp(TOP + FADER_H + 6.0 + 110.0, STRIP_H);
         egui::ScrollArea::horizontal().id_salt("mixer-strips").max_width(strips_w).show(ui, |ui| {
             // The window's own background is the rack frame; strips are
@@ -418,7 +419,8 @@ fn effect_rack(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState) 
                     );
                 }
                 // Click: the effect list, in a drawer under the slot.
-                let rows: Vec<_> = lyra_catalog::effects::all().iter().map(|e| widgets::DropRow::text(e.name)).collect();
+                let rows: Vec<_> =
+                    lyra_catalog::effects::all().iter().map(|e| widgets::DropRow::text(e.name)).collect();
                 if let Some(k) = widgets::menu_drawer(ui, &resp, ("fx-add", t, i), plate.width(), &rows) {
                     action = Some(SlotAction::Put(i, lyra_catalog::effects::all()[k].id));
                 }

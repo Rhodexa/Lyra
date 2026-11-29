@@ -1042,7 +1042,13 @@ mod tests {
         let keys = p.add_channel("Keys", "lyra.synth", lyra_catalog::default_params("lyra.synth"));
         let _silent = p.add_channel("Silent", "lyra.synth", lyra_catalog::default_params("lyra.synth"));
         for (i, k) in [60u8, 64, 67].iter().enumerate() {
-            p.patterns[0].notes_mut(keys).push(Note { start: i as u32 * 96, len: 96, key: *k, velocity: 1.0, bend: None });
+            p.patterns[0].notes_mut(keys).push(Note {
+                start: i as u32 * 96,
+                len: 96,
+                key: *k,
+                velocity: 1.0,
+                bend: None,
+            });
         }
         let id = p.patterns[0].id;
         p.add_clip(Clip::of_pattern(id, 0, 0, TICKS_PER_BAR));

@@ -135,7 +135,8 @@ pub fn picker(ui: &mut Ui, plugin: &str, params: &[f32], width: f32) -> Option<P
     let id = egui::Id::new(("preset-picker", plugin));
     let saving: Option<String> = ui.ctx().data(|d| d.get_temp(id));
     if let Some(mut name) = saving {
-        let resp = widgets::text_field(ui, &mut name, width, ("preset-name", plugin), "New preset name  ·  Enter saves");
+        let resp =
+            widgets::text_field(ui, &mut name, width, ("preset-name", plugin), "New preset name  ·  Enter saves");
         let first = ui.ctx().data(|d| d.get_temp::<bool>(id.with("focused"))).is_none();
         if first {
             resp.request_focus();
