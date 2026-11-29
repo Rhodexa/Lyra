@@ -21,7 +21,6 @@
 //!   **middle-drag** — pan · double-click a knob — back to its default
 
 use crate::app::{Listening, UiState};
-use crate::widgets::Hint;
 use crate::flex::{self, Grow, Px};
 use crate::keys::Action;
 use crate::recorder::Recorder;
@@ -30,7 +29,9 @@ use crate::theme::{self, cr, stroke};
 use crate::timeline::{self, Wheel};
 use crate::waveform::{self, End};
 use crate::widgets;
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, RichText, Sense, StrokeKind, Ui};
+use lyra_kit::gap;
 use lyra_model::{AudioId, Clip, Fade, History, Project, Source};
 use lyra_plugin::{Curve, ParamInfo};
 
@@ -335,8 +336,13 @@ impl AudioEditor {
         let m = theme::m();
         let size = ui.available_size().max(vec2(420.0, 120.0));
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let [left, canvas] = flex::row(rect, [Px(PLATE_W + theme::SEAM + SOURCE_W), Grow(1.0)], theme::SEAM);
-        let [tabs_r, bar_r, plates] = flex::col(left, [Px(m.control_h + 4.0), Px(m.control_h + 12.0), Grow(1.0)], 0.0);
+        // Gap borders: the editor is one frame (its edges are the area's seams
+        // and the header's line); tabs, transport strip, plates and the
+        // waveform are surfaces on it, one gap apart.
+        let frame = gap::Frame::paint(ui.painter(), rect, theme::GROUND, 0.0);
+        let [left, canvas] = flex::row(frame.inner, [Px(PLATE_W + gap::GAP + SOURCE_W), Grow(1.0)], gap::GAP);
+        let [tabs_r, rest] = flex::col(left, [Px(m.control_h + gap::GAP), Grow(1.0)], 0.0);
+        let [bar_r, plates] = flex::col(rest, [Px(m.control_h + 12.0), Grow(1.0)], gap::GAP);
         let tabs = ["Editor", "Recorder"];
         if let Some(t) = widgets::tab_row(ui, tabs_r, &tabs, self.tab as usize, ui.id().with("audio-tabs")) {
             self.tab = if t == 0 { AudioTab::Editor } else { AudioTab::Recorder };
@@ -432,6 +438,7 @@ impl AudioEditor {
         let m = theme::m();
         let Some(ai) = current(p, st) else {
             ui.painter().rect_filled(plates, cr(0), theme::PANEL);
+            ui.painter().rect_filled(canvas, cr(0), theme::PANEL);
             ui.painter().text(
                 canvas.center(),
                 Align2::CENTER_CENTER,
@@ -472,9 +479,10 @@ impl AudioEditor {
                     p.clips[ci].reverse = !on;
                 }
             }
-            x += PLATE_W + theme::SEAM;
+            x += PLATE_W + gap::GAP;
         }
-        let plate = Rect::from_min_max(pos2(x, rect.top()), pos2(x + SOURCE_W, rect.bottom()));
+        // The last plate takes the rest of the column (no hole of ground beside it).
+        let plate = Rect::from_min_max(pos2(x, rect.top()), rect.max);
         let k = knob_plate(ui, plate, "EVERY COPY", "source-knob", &SOURCE_KNOBS, &[p.audio[ai].volume], color);
         if k.checkpoint {
             h.checkpoint(p);
@@ -487,6 +495,7 @@ impl AudioEditor {
         let ruler = Rect::from_min_max(canvas.min, pos2(canvas.right(), canvas.top() + m.ruler_h));
         let wave = Rect::from_min_max(pos2(canvas.left(), ruler.bottom()), canvas.max);
         let Some(peaks) = samples.peaks(&p.audio[ai].sample) else {
+            ui.painter().rect_filled(canvas, cr(0), theme::PANEL);
             ui.painter().text(
                 wave.center(),
                 Align2::CENTER_CENTER,

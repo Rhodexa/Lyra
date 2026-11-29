@@ -56,12 +56,10 @@ Editing dialogue and sound effects for an animation, end to end.
 The widgets are ported (spec: `workshop/design/catalog-next.html`). Next,
 views built from them:
 
-- [ ] **Gap borders** (catalog draft, "Construction: gap borders"): build panels as a frame in the ground colour
-      holding borderless surfaces with a 2 px gap, so nothing draws its own lines. Replaces `plate_tag`'s
-      engraved line, `tab_row`/`paint_tab` outlines and the header/tab edge special cases. Needs a small tool
-      in `lyra-kit` first: egui has no grid that paints its gaps, so a `gap` layout (frame rect → cell rects,
-      fill the frame with ground, then each cell; the chosen tab's rect grown by one gap downward) on top of
-      `flex.rs`. Rule: one frame per panel, never nested (groups inside share the frame's gap).
+- [ ] **Gap borders everywhere** (catalog: "Construction: gap borders", settled 2026-11-28): panels are a frame
+      in the ground colour holding borderless surfaces one gap apart; nobody draws lines. The tool is
+      `lyra_kit::gap`; tabs, panel headers, plate tags and the audio editor use it. Next: the other views that
+      still draw their own lines (area header line, mixer, piano roll lanes, rack, dialogs).
 - [ ] Reaching both areas and their editors easily, now that the toolbar only opens panels.
 - [ ] Transport: play, stop, record, loop, and how they sit together.
 - [ ] The BPM control (tap tempo? time signature?).

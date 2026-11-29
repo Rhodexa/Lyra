@@ -43,7 +43,9 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Opti
         let mut route = p.channels[ch].mixer;
         let name = |t: usize| p.mixer.get(t).map_or("?".to_string(), |m| m.name.clone());
         let rows: Vec<_> = (0..p.mixer.len()).map(|t| widgets::DropRow::text(name(t))).collect();
-        if let Some(i) = widgets::dropdown(ui, ("route", ch), 120.0, &rows, route, true, "The mixer insert this channel plays into") {
+        if let Some(i) =
+            widgets::dropdown(ui, ("route", ch), 120.0, &rows, route, true, "The mixer insert this channel plays into")
+        {
             route = i;
         }
         if route != p.channels[ch].mixer {
@@ -56,7 +58,9 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Opti
             ui.add_space(8.0);
             ui.label(RichText::new("preset").small().color(theme::TEXT_DIM));
             let params = p.channels[ch].params.clone();
-            if let Some(crate::user_presets::Picked::Load(e)) = crate::user_presets::picker(ui, &instrument, &params, 160.0) {
+            if let Some(crate::user_presets::Picked::Load(e)) =
+                crate::user_presets::picker(ui, &instrument, &params, 160.0)
+            {
                 h.checkpoint(p);
                 p.channels[ch].params = e.params;
             }
@@ -67,7 +71,9 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Opti
             let mut choke = p.channels[ch].choke;
             let text = if choke == 0 { "off".to_string() } else { format!("group {choke}") };
             let _ = text;
-            let rows: Vec<_> = (0..=4).map(|g| widgets::DropRow::text(if g == 0 { "off".to_string() } else { format!("group {g}") })).collect();
+            let rows: Vec<_> = (0..=4)
+                .map(|g| widgets::DropRow::text(if g == 0 { "off".to_string() } else { format!("group {g}") }))
+                .collect();
             let hint = "Channels in the same group cut each other off (closed hat stops open hat).";
             if let Some(i) = widgets::dropdown(ui, ("choke", ch), 100.0, &rows, choke as usize, false, hint) {
                 choke = i as _;
@@ -96,31 +102,28 @@ pub fn show(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, live: Opti
         let mut tab = ui.ctx().data(|d| d.get_temp::<usize>(tab_id)).unwrap_or(0).min(groups.len() - 1);
         // Folder tabs over the group's panel (the tab row belongs to it).
         let w = (groups.len() as f32 * 96.0).min(ui.available_width());
-        let (r, _) = ui.allocate_exact_size(vec2(w, theme::m().control_h + 4.0), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(w, theme::m().control_h + lyra_kit::gap::GAP), Sense::hover());
         let names: Vec<&str> = groups.iter().map(|g| g.name).collect();
-        if let Some(i) = widgets::tab_row(ui, r, &names, tab, tab_id.with("tabs")) {
+        if let Some(i) = widgets::tab_row_into(ui, r, &names, tab, tab_id.with("tabs"), theme::INSET) {
             tab = i;
         }
         ui.ctx().data_mut(|d| d.insert_temp(tab_id, tab));
         ui.add_space(-ui.spacing().item_spacing.y); // the tabs touch their panel
         let group = &groups[tab];
-        egui::Frame::default().fill(theme::INSET).corner_radius(cr(4)).inner_margin(egui::Margin::same(6)).show(
-            ui,
-            |ui| {
-                if group.name == "Matrix" && group.ids.len() == 36 {
-                    matrix_grid(ui, p, h, ch, params, group.ids.start as usize, color);
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.set_max_width(9.0 * (theme::m().knob_large + 22.0));
-                        for id in group.ids.clone() {
-                            if let Some(info) = params.get(id as usize) {
-                                param_cell(ui, p, h, ch, info, color);
-                            }
+        egui::Frame::default().fill(theme::INSET).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+            if group.name == "Matrix" && group.ids.len() == 36 {
+                matrix_grid(ui, p, h, ch, params, group.ids.start as usize, color);
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(9.0 * (theme::m().knob_large + 22.0));
+                    for id in group.ids.clone() {
+                        if let Some(info) = params.get(id as usize) {
+                            param_cell(ui, p, h, ch, info, color);
                         }
-                    });
-                }
-            },
-        );
+                    }
+                });
+            }
+        });
     } else {
         for row in groups.chunks(2) {
             ui.horizontal_top(|ui| {
@@ -167,7 +170,15 @@ fn param_cell(ui: &mut Ui, p: &mut Project, h: &mut History, ch: usize, info: &P
                 ui.add_space(4.0);
                 let mut idx = v.round() as usize;
                 let rows: Vec<_> = info.labels.iter().map(|l| widgets::DropRow::text(*l)).collect();
-                if let Some(i) = widgets::dropdown(ui, ("param", ch, id), cell_w - 4.0, &rows, idx.min(rows.len().saturating_sub(1)), false, "") {
+                if let Some(i) = widgets::dropdown(
+                    ui,
+                    ("param", ch, id),
+                    cell_w - 4.0,
+                    &rows,
+                    idx.min(rows.len().saturating_sub(1)),
+                    false,
+                    "",
+                ) {
                     idx = i;
                 }
                 if idx as f32 != v.round() {

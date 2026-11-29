@@ -6,8 +6,10 @@
 //! * mouse wheel = nudge
 //! * double-click = reset to default
 
+use crate::flex::{Grow, Px};
 use crate::theme::{self, cr, hex, stroke};
 use egui::{pos2, vec2, Color32, Pos2, Rect, Response, Sense, Shape, Ui};
+use lyra_kit::gap;
 use lyra_plugin::ParamInfo;
 use std::f32::consts::PI;
 
@@ -478,7 +480,13 @@ fn paint_lcd(p: &egui::Painter, cells: &[(char, f32, f32)], size: f32, y: f32, s
             let cell = Rect::from_min_max(pos2(x0, screen.top() + 4.0), pos2(x1, screen.bottom() - 4.0));
             p.rect_filled(cell, cr(2), theme::LCD_INK);
         }
-        p.text(pos2((x0 + x1) * 0.5, y), egui::Align2::CENTER_CENTER, c, font.clone(), if on { theme::LCD } else { theme::LCD_INK });
+        p.text(
+            pos2((x0 + x1) * 0.5, y),
+            egui::Align2::CENTER_CENTER,
+            c,
+            font.clone(),
+            if on { theme::LCD } else { theme::LCD_INK },
+        );
     }
 }
 
@@ -502,7 +510,12 @@ fn lcd_caption(ui: &Ui, rect: Rect, caption: &str) {
     let text: String = caption.split_whitespace().collect::<Vec<_>>().join(" ");
     let job = egui::text::LayoutJob::single_section(
         text.to_uppercase(),
-        egui::TextFormat { font_id: theme::label(9.0), color: theme::INK_DIM, extra_letter_spacing: 0.9, ..Default::default() },
+        egui::TextFormat {
+            font_id: theme::label(9.0),
+            color: theme::INK_DIM,
+            extra_letter_spacing: 0.9,
+            ..Default::default()
+        },
     );
     let g = ui.fonts(|f| f.layout_job(job));
     ui.painter().galley(pos2(rect.center().x - g.size().x * 0.5, rect.bottom() - LCD_LABEL_H + 2.0), g, theme::INK_DIM);
@@ -747,8 +760,7 @@ pub fn keyboard_map(ui: &mut Ui, first_key: u8, last_key: u8) -> Option<i32> {
         let r = Rect::from_min_size(pos2(x, keys.top()), vec2(2.5, keys.height() * 0.6));
         p.rect_filled(r, cr(0), if lit(k) { Color32::from_rgb(0x6e, 0x6e, 0x6e) } else { theme::WELL });
     }
-    let resp =
-        resp.hint("Where your typing keyboard plays (Z…P rows). Click left / right to shift an octave.");
+    let resp = resp.hint("Where your typing keyboard plays (Z…P rows). Click left / right to shift an octave.");
     if resp.clicked() {
         let x = resp.interact_pointer_pos().map_or(rect.center().x, |p| p.x);
         return Some(if x < rect.center().x { -1 } else { 1 });
@@ -794,9 +806,10 @@ pub fn sweep(ui: &Ui, rect: Rect, group: &str, on: bool) -> Option<Sweep> {
 }
 
 /// A docked panel's header: its tabs edge to edge, the current one in the
-/// panel's own colour (so it joins the panel below, like a tab), the others
-/// darker; and a fold key (a chevron) on the panel's inner side. Returns the
-/// tab clicked, and whether the fold key was.
+/// panel's own colour (it reaches over the line under the tabs and joins the
+/// panel below), the others darker; and a fold key (a chevron) on the panel's
+/// inner side. Gap borders: the header is the ground, the tabs and the fold
+/// key are surfaces on it. Returns the tab clicked, and whether the fold key was.
 pub fn panel_header(
     ui: &mut Ui,
     tabs: &[&str],
@@ -805,25 +818,24 @@ pub fn panel_header(
     fold_hint: &str,
 ) -> (Option<usize>, bool) {
     let h = theme::m().control_h;
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    ui.painter().rect_filled(r, cr(0), theme::GROUND);
-    let (fold, rest) = if fold_on_left {
-        (Rect::from_min_size(r.min, vec2(h, h)), Rect::from_min_max(pos2(r.left() + h + theme::SEAM, r.top()), r.max))
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h + gap::GAP), Sense::hover());
+    let [fold, rest] = if fold_on_left {
+        crate::flex::row(r, [Px(h), Grow(1.0)], gap::GAP)
     } else {
-        (
-            Rect::from_min_size(pos2(r.right() - h, r.top()), vec2(h, h)),
-            Rect::from_min_max(r.min, pos2(r.right() - h - theme::SEAM, r.bottom())),
-        )
+        let [rest, fold] = crate::flex::row(r, [Grow(1.0), Px(h)], gap::GAP);
+        [fold, rest]
     };
     let id = ui.id().with(("panel-header", tabs.first().copied().unwrap_or("")));
     let clicked = tab_row(ui, rest, tabs, chosen, id);
-    // The fold key: a tab that isn't chosen, with a chevron.
+    // The ground under the fold key, then the key: a tab that isn't chosen, with a chevron.
+    ui.painter().rect_filled(fold, cr(0), theme::GROUND);
+    let fold = gap::tab_face(fold, fold);
     let resp = ui.interact(fold, id.with("fold"), Sense::click());
     let body = if resp.hovered() { TAB_HOVER } else { TAB_OFF };
-    paint_tab(ui.painter(), fold, body, false, fold_on_left, !fold_on_left);
+    gap::Frame::surface(ui.painter(), fold, body);
     let icon = if fold_on_left { Icon::Next } else { Icon::Prev };
     let ink = if resp.hovered() { theme::INK } else { theme::INK_DIM };
-    paint_icon(ui.painter(), fold.shrink(h * 0.26).translate(vec2(0.0, -1.0)), icon, ink, body);
+    paint_icon(ui.painter(), fold.shrink(h * 0.26), icon, ink, body);
     let folded = resp.hint(fold_hint).clicked();
     (clicked, folded)
 }
@@ -831,23 +843,6 @@ pub fn panel_header(
 /// The colour of a tab that isn't chosen (it sits back, darker).
 const TAB_OFF: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const TAB_HOVER: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
-
-/// One folder tab in `cell` (catalog-next.html, settled): square top, rounded
-/// bottom unless chosen; the chosen one is the panel's own colour and flows
-/// into it. Neighbours share one outline (half of it each); no outline on the
-/// top (the seam is the edge) nor on the row's outer ends.
-fn paint_tab(p: &egui::Painter, cell: Rect, body: Color32, on: bool, first: bool, last: bool) {
-    let bw = theme::OUTLINE_W;
-    let r = if on { 0 } else { theme::CORNER as u8 };
-    let corners = egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r };
-    p.rect_filled(cell, corners, theme::outline_of(body));
-    let inner = Rect::from_min_max(
-        pos2(cell.left() + if first { 0.0 } else { bw * 0.5 }, cell.top()),
-        pos2(cell.right() - if last { 0.0 } else { bw * 0.5 }, cell.bottom() - if on { 0.0 } else { bw }),
-    );
-    let ri = r.saturating_sub(bw as u8);
-    p.rect_filled(inner, egui::CornerRadius { nw: 0, ne: 0, sw: ri, se: ri }, body);
-}
 
 /// Caps text that fits `max_w`, ending in "…" if it has to.
 fn fitted_caps(ui: &Ui, text: &str, size: f32, max_w: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
@@ -868,30 +863,38 @@ fn fitted_caps(ui: &Ui, text: &str, size: f32, max_w: f32, color: Color32) -> st
     legend_galley(ui, "…", size, false, color)
 }
 
-/// Folder tabs: equal cells across `r` on the ground strip, the chosen one in
-/// the panel's colour (it joins what's below it), the others darker with
-/// rounded bottoms. The one tab look, for panel headers and any view's own
-/// tabs. Returns the tab clicked.
+/// Folder tabs (catalog-next, gap borders): equal flat cells across `r` on
+/// the ground, one gap apart; the chosen one in the panel's colour, the others
+/// darker. `r`'s last `gap::GAP` is the line under the tabs: the chosen tab
+/// runs over it and joins the surface below, so put one right under `r` (a
+/// strip). The one tab look, for panel headers and any view's own tabs.
+/// Returns the tab clicked.
 pub fn tab_row(ui: &mut Ui, r: Rect, tabs: &[&str], chosen: usize, id: egui::Id) -> Option<usize> {
+    tab_row_into(ui, r, tabs, chosen, id, theme::SURFACE)
+}
+
+/// [`tab_row`] over a surface of another colour (`below`): the chosen tab
+/// takes that colour.
+pub fn tab_row_into(ui: &mut Ui, r: Rect, tabs: &[&str], chosen: usize, id: egui::Id, below: Color32) -> Option<usize> {
     ui.painter().rect_filled(r, cr(0), theme::GROUND);
     let mut clicked = None;
-    let n = tabs.len();
-    for (i, cell) in crate::flex::even_row(r, n, 0.0).into_iter().enumerate() {
+    for (i, cell) in gap::tabs(r, tabs.len(), chosen).into_iter().enumerate() {
         let resp = ui.interact(cell, id.with(i), Sense::click());
         let on = i == chosen;
         let body = if on {
-            theme::SURFACE
+            below
         } else if resp.hovered() {
             TAB_HOVER
         } else {
             TAB_OFF
         };
-        paint_tab(ui.painter(), cell, body, on, i == 0, i + 1 == n);
+        gap::Frame::surface(ui.painter(), cell, body);
+        let face = gap::tab_face(cell, r);
         let ink = if on || resp.hovered() { theme::INK } else { theme::INK_DIM };
-        let g = fitted_caps(ui, tabs[i], legend_size(cell.height()), cell.width() - 10.0, ink);
-        let at = cell.center() - g.size() * 0.5 - vec2(0.0, if on { 0.0 } else { theme::OUTLINE_W * 0.5 });
-        ui.painter().galley(at, g, ink);
-        let resp = if fitted_caps(ui, tabs[i], legend_size(cell.height()), f32::MAX, ink).size().x > cell.width() - 10.0 {
+        let g = fitted_caps(ui, tabs[i], legend_size(face.height()), face.width() - 10.0, ink);
+        ui.painter().galley(face.center() - g.size() * 0.5, g, ink);
+        let resp = if fitted_caps(ui, tabs[i], legend_size(face.height()), f32::MAX, ink).size().x > face.width() - 10.0
+        {
             resp.hint(tabs[i])
         } else {
             resp
@@ -982,7 +985,8 @@ pub fn bare_button(ui: &mut Ui, text: &str, on_lcd: bool, hint: &str) -> Respons
 /// A [`bare_button`] `h` tall (FILE fills the toolbar's height).
 pub fn bare_button_tall(ui: &mut Ui, text: &str, h: f32, on_lcd: bool, hint: &str) -> Response {
     let m = theme::m();
-    let w = (legend_galley(ui, text, legend_size(m.control_h), false, Color32::WHITE).size().x + m.control_h * 0.8).max(h);
+    let w =
+        (legend_galley(ui, text, legend_size(m.control_h), false, Color32::WHITE).size().x + m.control_h * 0.8).max(h);
     let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
     let p = ui.painter();
     let (hover_fill, ink, ink_hot) = if on_lcd {
@@ -991,7 +995,8 @@ pub fn bare_button_tall(ui: &mut Ui, text: &str, h: f32, on_lcd: bool, hint: &st
         (theme::PLATE, theme::LEGEND, Color32::WHITE)
     };
     if resp.hovered() {
-        let f = if resp.is_pointer_button_down_on() { theme::mix(hover_fill, Color32::BLACK, 0.12) } else { hover_fill };
+        let f =
+            if resp.is_pointer_button_down_on() { theme::mix(hover_fill, Color32::BLACK, 0.12) } else { hover_fill };
         p.rect_filled(r, cr(3), f);
     }
     let g = legend_galley(ui, text, legend_size(m.control_h), false, if resp.hovered() { ink_hot } else { ink });
@@ -1030,7 +1035,14 @@ pub fn button_sized(ui: &mut Ui, size: egui::Vec2, legend: Legend, lit: Option<t
 
 /// A button drawn at `size` that reacts across `reach` height (centred on it):
 /// small keys in a tall toolbar are still big targets.
-pub fn button_reach(ui: &mut Ui, size: egui::Vec2, reach: f32, legend: Legend, lit: Option<theme::Light>, hint: &str) -> Response {
+pub fn button_reach(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    reach: f32,
+    legend: Legend,
+    lit: Option<theme::Light>,
+    hint: &str,
+) -> Response {
     let (full, resp) = ui.allocate_exact_size(vec2(size.x, reach.max(size.y)), Sense::click());
     paint_button(ui, Rect::from_center_size(full.center(), size), &resp, legend, lit);
     if hint.is_empty() {
@@ -1078,7 +1090,9 @@ pub fn choice(
     let radius = (theme::CORNER * k).clamp(3.0, 5.0);
     let inner = rect.shrink(bw);
     let cell_w = inner.width() / n as f32;
-    let cell = |i: usize| Rect::from_min_size(pos2(inner.left() + i as f32 * cell_w, inner.top()), vec2(cell_w, inner.height()));
+    let cell = |i: usize| {
+        Rect::from_min_size(pos2(inner.left() + i as f32 * cell_w, inner.top()), vec2(cell_w, inner.height()))
+    };
     let mut clicked = None;
     let mut hovered = None;
     for i in 0..n {
@@ -1138,7 +1152,8 @@ impl Hint for Response {
         let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
         // (whose hint, hovered since, last pass seen): a new widget, or one
         // hovered again after a break, starts the wait over.
-        let (who, since, last): (egui::Id, f64, u64) = ctx.data(|d| d.get_temp(key)).unwrap_or((egui::Id::NULL, now, 0));
+        let (who, since, last): (egui::Id, f64, u64) =
+            ctx.data(|d| d.get_temp(key)).unwrap_or((egui::Id::NULL, now, 0));
         let since = if who == self.id && last + 1 >= pass { since } else { now };
         ctx.data_mut(|d| d.insert_temp(key, (self.id, since, pass)));
         if now - since < 0.4 {
@@ -1162,9 +1177,7 @@ fn show_hint(ctx: &egui::Context, id: egui::Id, under: Rect, text: &str) {
     );
     job.wrap.max_width = 260.0;
     let g = ctx.fonts(|f| f.layout_job(job));
-    let tag = key.map(|k| {
-        ctx.fonts(|f| f.layout_no_wrap(k.trim().to_uppercase(), theme::label(10.0), theme::INK))
-    });
+    let tag = key.map(|k| ctx.fonts(|f| f.layout_no_wrap(k.trim().to_uppercase(), theme::label(10.0), theme::INK)));
     let pad = vec2(9.0, 6.0);
     let tag_w = tag.as_ref().map_or(0.0, |t| t.size().x + 10.0 + 8.0);
     let size = vec2(g.size().x + tag_w, g.size().y.max(16.0)) + pad * 2.0;
@@ -1174,11 +1187,9 @@ fn show_hint(ctx: &egui::Context, id: egui::Id, under: Rect, text: &str) {
         at.y = under.top() - 6.0 - size.y;
     }
     at.x = at.x.min(screen.right() - size.x - 4.0).max(screen.left() + 4.0);
-    egui::Area::new(id.with("lyra-hint"))
-        .order(egui::Order::Tooltip)
-        .fixed_pos(at)
-        .interactable(false)
-        .show(ctx, |ui| {
+    egui::Area::new(id.with("lyra-hint")).order(egui::Order::Tooltip).fixed_pos(at).interactable(false).show(
+        ctx,
+        |ui| {
             let r = Rect::from_min_size(at, size);
             ui.allocate_rect(r, Sense::hover());
             let p = ui.painter();
@@ -1195,23 +1206,27 @@ fn show_hint(ctx: &egui::Context, id: egui::Id, under: Rect, text: &str) {
                 p.rect_filled(tr, cr(3), theme::LCD_INK);
                 p.galley(tr.center() - t.size() * 0.5, t, theme::INK);
             }
-        });
+        },
+    );
 }
 
-/// A plate's title (catalog-next, settled: engraved + tag): a tag in the
-/// plate's top-left corner, the ground's colour, square where it meets the
-/// plate's edges and rounded at its free corner, the title in caps. Returns
-/// how tall it is (lay the plate's fields out below it).
+/// A plate's title (catalog-next, gap borders): a tag in the plate's
+/// top-left corner, the ground's colour, square where it meets the plate's
+/// edges and rounded at its free corner, the title in caps. The plate itself
+/// is a borderless surface; its edges are the gaps around it. Returns how
+/// tall the tag is (lay the plate's fields out below it).
 pub fn plate_tag(ui: &Ui, plate: Rect, title: &str) -> f32 {
     let g = ui.fonts(|f| {
         f.layout_job(egui::text::LayoutJob::single_section(
             title.to_uppercase(),
-            egui::TextFormat { font_id: theme::label(11.0), color: theme::INK_DIM, extra_letter_spacing: 1.1, ..Default::default() },
+            egui::TextFormat {
+                font_id: theme::label(11.0),
+                color: theme::INK_DIM,
+                extra_letter_spacing: 1.1,
+                ..Default::default()
+            },
         ))
     });
-    // The engraved line the tag hangs from, across the plate's top.
-    let line = Rect::from_min_size(plate.min, vec2(plate.width(), theme::OUTLINE_W));
-    ui.painter().rect_filled(line, cr(0), theme::GROUND);
     let r = Rect::from_min_size(plate.min, g.size() + vec2(16.0, 8.0));
     ui.painter().rect_filled(r, egui::CornerRadius { nw: 0, ne: 0, sw: 0, se: 5 }, theme::GROUND);
     ui.painter().galley(r.min + vec2(8.0, 4.0), g, theme::INK_DIM);
@@ -1223,7 +1238,12 @@ pub fn field_label(ui: &Ui, at: Pos2, text: &str) {
     let g = ui.fonts(|f| {
         f.layout_job(egui::text::LayoutJob::single_section(
             text.to_uppercase(),
-            egui::TextFormat { font_id: theme::label(10.0), color: theme::INK_DIM, extra_letter_spacing: 0.8, ..Default::default() },
+            egui::TextFormat {
+                font_id: theme::label(10.0),
+                color: theme::INK_DIM,
+                extra_letter_spacing: 0.8,
+                ..Default::default()
+            },
         ))
     });
     ui.painter().galley(at, g, theme::INK_DIM);
@@ -1378,7 +1398,13 @@ impl DropRow {
 /// A menu as an LCD drawer (the dropdown's, for every menu: "everything
 /// standardized"): opens under `resp` when it's clicked. `rows` are actions
 /// (a shortcut in `detail`), headings and toggles. Returns the row picked.
-pub fn menu_drawer(ui: &mut Ui, resp: &Response, id_salt: impl std::hash::Hash, width: f32, rows: &[DropRow]) -> Option<usize> {
+pub fn menu_drawer(
+    ui: &mut Ui,
+    resp: &Response,
+    id_salt: impl std::hash::Hash,
+    width: f32,
+    rows: &[DropRow],
+) -> Option<usize> {
     let id = ui.make_persistent_id(("menu", id_salt));
     if resp.clicked() {
         ui.memory_mut(|mem| mem.toggle_popup(id));
@@ -1403,7 +1429,12 @@ fn open_drawer_id(ctx: &egui::Context, id: egui::Id, at: Pos2) {
 
 /// A drawer opened by [`open_drawer_at`], where it was opened. `rows` is only
 /// built while it's open. Returns the row picked.
-pub fn drawer_at(ui: &mut Ui, id_salt: impl std::hash::Hash, width: f32, rows: impl FnOnce() -> Vec<DropRow>) -> Option<usize> {
+pub fn drawer_at(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash,
+    width: f32,
+    rows: impl FnOnce() -> Vec<DropRow>,
+) -> Option<usize> {
     drawer_at_id(ui, context_id(id_salt), width, rows)
 }
 
@@ -1461,7 +1492,13 @@ pub fn dropdown(
     let body = if resp.hovered() && enabled { theme::mix(theme::SUNKEN, Color32::WHITE, 0.03) } else { theme::SUNKEN };
     let k = h / theme::SIZE_M;
     theme::outlined(p, r, (theme::CORNER * k).clamp(3.0, 5.0), body);
-    let ink = if !enabled { theme::INK_FAINT } else if resp.hovered() || open { Color32::WHITE } else { theme::INK };
+    let ink = if !enabled {
+        theme::INK_FAINT
+    } else if resp.hovered() || open {
+        Color32::WHITE
+    } else {
+        theme::INK
+    };
     // Nothing chosen (`chosen` past the end, e.g. a sound that's no preset):
     // a dim dash.
     let row = rows.get(chosen).filter(|r| !r.heading);
@@ -1551,10 +1588,8 @@ fn drawer(
     };
     drawer_pos.x = drawer_pos.x.min(screen.right() - full.x - 4.0).max(screen.left() + 4.0);
     drawer_pos.y = drawer_pos.y.min(screen.bottom() - full.y - 4.0).max(screen.top() + 4.0);
-    let area = egui::Area::new(id.with("drawer"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(drawer_pos)
-        .show(ui.ctx(), |ui| {
+    let area =
+        egui::Area::new(id.with("drawer")).order(egui::Order::Foreground).fixed_pos(drawer_pos).show(ui.ctx(), |ui| {
             let bg = ui.painter().add(Shape::Noop);
             let top = ui.cursor().min + vec2(pad, pad);
             for (i, row) in rows.iter().enumerate() {
@@ -1603,7 +1638,11 @@ fn drawer(
                         f.layout_no_wrap(row.detail.clone(), egui::FontId::monospace(11.0), theme::LCD_INK_DIM)
                     });
                     let w = g.size().x;
-                    ui.painter().galley(pos2(rr.right() - 8.0 - w, rr.center().y - g.size().y * 0.5), g, theme::LCD_INK_DIM);
+                    ui.painter().galley(
+                        pos2(rr.right() - 8.0 - w, rr.center().y - g.size().y * 0.5),
+                        g,
+                        theme::LCD_INK_DIM,
+                    );
                     w + 10.0
                 };
                 let g = drop_label(ui, &row.label, names, on, rr.right() - 8.0 - dw - tx, theme::LCD_INK);
@@ -1633,10 +1672,14 @@ fn drawer(
     // Close: on a pick, on Esc, or on a click outside the drawer and its well
     // (not the click that opened a context drawer).
     let opened_now = at.is_some()
-        && ui.data(|d| d.get_temp::<(Pos2, u64)>(id.with("at"))).is_some_and(|(_, pass)| pass == ui.ctx().cumulative_pass_nr());
-    let outside = !opened_now && ui.input(|i| {
-        i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p) && !r.contains(p))
-    });
+        && ui
+            .data(|d| d.get_temp::<(Pos2, u64)>(id.with("at")))
+            .is_some_and(|(_, pass)| pass == ui.ctx().cumulative_pass_nr());
+    let outside = !opened_now
+        && ui.input(|i| {
+            i.pointer.any_click()
+                && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p) && !r.contains(p))
+        });
     let toggled = picked.is_some_and(|i| rows[i].check.is_some());
     if (picked.is_some() && !toggled) || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         ui.memory_mut(|mem| mem.close_popup());
@@ -1688,7 +1731,11 @@ pub fn dropdown_compact(
     }
     // A tiny chevron in the corner: "there's a list".
     let c = pos2(r.right() - 6.0, r.bottom() - 6.0);
-    ui.painter().add(Shape::convex_polygon(vec![c + vec2(-3.0, -1.5), c + vec2(3.0, -1.5), c + vec2(0.0, 2.0)], theme::INK_DIM, egui::Stroke::NONE));
+    ui.painter().add(Shape::convex_polygon(
+        vec![c + vec2(-3.0, -1.5), c + vec2(3.0, -1.5), c + vec2(0.0, 2.0)],
+        theme::INK_DIM,
+        egui::Stroke::NONE,
+    ));
     if resp.clicked() {
         ui.memory_mut(|mem| mem.toggle_popup(id));
     }
@@ -1698,7 +1745,14 @@ pub fn dropdown_compact(
 
 /// A dropdown label: a name as written (reading font) or caps (label font),
 /// cut with "…" to fit `max_w`.
-fn drop_label(ui: &Ui, text: &str, names: bool, bold: bool, max_w: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
+fn drop_label(
+    ui: &Ui,
+    text: &str,
+    names: bool,
+    bold: bool,
+    max_w: f32,
+    color: Color32,
+) -> std::sync::Arc<egui::Galley> {
     if !names {
         return if bold {
             legend_galley(ui, text, 12.0, true, color)
@@ -1707,8 +1761,16 @@ fn drop_label(ui: &Ui, text: &str, names: bool, bold: bool, max_w: f32, color: C
         };
     }
     let font = if bold { theme::read_bold(13.0) } else { theme::read(13.0) };
-    let mut job = egui::text::LayoutJob::single_section(text.to_string(), egui::TextFormat { font_id: font, color, ..Default::default() });
-    job.wrap = egui::text::TextWrapping { max_width: max_w.max(10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_string(),
+        egui::TextFormat { font_id: font, color, ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: max_w.max(10.0),
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
     ui.fonts(|f| f.layout_job(job))
 }
 
@@ -1755,7 +1817,8 @@ pub fn text_field_at(ui: &mut Ui, r: Rect, text: &mut String, id: egui::Id, hint
         x0 += 18.0;
     }
     let clear = search && !text.is_empty();
-    let clear_r = Rect::from_min_max(pos2(r.right() - bw - (r.height() - 2.0 * bw), r.top() + bw), r.max - vec2(bw, bw));
+    let clear_r =
+        Rect::from_min_max(pos2(r.right() - bw - (r.height() - 2.0 * bw), r.top() + bw), r.max - vec2(bw, bw));
     let right = if clear { clear_r.left() - 2.0 } else { r.right() - 8.0 };
     let edit_r = Rect::from_min_max(pos2(x0, r.top() + bw), pos2(right, r.bottom() - bw));
     let resp = ui
@@ -1764,7 +1827,8 @@ pub fn text_field_at(ui: &mut Ui, r: Rect, text: &mut String, id: egui::Id, hint
             v.override_text_color = Some(ink);
             v.extreme_bg_color = Color32::TRANSPARENT;
             v.text_cursor.stroke = stroke(2.0, if focused { theme::LCD_INK } else { theme::L_MINT.mid });
-            v.selection.bg_fill = if focused { theme::mix(theme::LCD_DIM, theme::LCD_INK, 0.35) } else { theme::L_MINT.rim };
+            v.selection.bg_fill =
+                if focused { theme::mix(theme::LCD_DIM, theme::LCD_INK, 0.35) } else { theme::L_MINT.rim };
             v.selection.stroke = stroke(1.0, ink);
             let edit = egui::TextEdit::singleline(text)
                 .id(id)
@@ -1781,7 +1845,11 @@ pub fn text_field_at(ui: &mut Ui, r: Rect, text: &mut String, id: egui::Id, hint
         let c = ui.interact(clear_r, id.with("clear"), Sense::click());
         if c.hovered() {
             let hov = if focused { theme::mix(theme::LCD_DIM, Color32::BLACK, 0.12) } else { theme::PLATE };
-            ui.painter().rect_filled(clear_r, egui::CornerRadius { nw: 0, sw: 0, ne: (rad - bw) as u8, se: (rad - bw) as u8 }, hov);
+            ui.painter().rect_filled(
+                clear_r,
+                egui::CornerRadius { nw: 0, sw: 0, ne: (rad - bw) as u8, se: (rad - bw) as u8 },
+                hov,
+            );
         }
         let (cc, k) = (clear_r.center(), 3.5);
         let xi = if c.hovered() && !focused { theme::INK } else { dim };
@@ -1825,4 +1893,3 @@ pub fn name_field(ui: &mut Ui, current: &str, width: f32) -> Option<Renamed> {
     ui.data_mut(|d| d.insert_temp(step, true));
     Some(Renamed { text, first })
 }
-

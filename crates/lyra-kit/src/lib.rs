@@ -17,6 +17,7 @@
 
 pub mod assets;
 pub mod flex;
+pub mod gap;
 pub mod input;
 pub mod knob;
 pub mod presets;
