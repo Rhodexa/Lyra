@@ -6,7 +6,96 @@
 
 use crate::theme::{self, cr, stroke};
 use egui::{pos2, Align2, FontId, Painter, Pos2, Rect};
+use lyra_kit::flex::{self, Grow, Px};
+use lyra_kit::gap::{self, GAP};
 use lyra_model::TICKS_PER_BAR;
+
+/// The timeline editors' frame (gap borders): every editor that shows time
+/// (piano roll, arrangement…) is the same grid of cells, laid out once, here.
+///
+/// ```text
+///  corner | overview            | corner
+///  head   | ruler               | (blank)
+///  head   | grid                | vbar
+///  ───────┼─────────────────────┼────────   (optional, resizable: the gap is the grip)
+///  lane·h | lane                | corner
+/// ```
+/// Columns and rows are one gap apart on the ground; each cell is a
+/// borderless surface (the bars are sunken). Paint each cell's content with
+/// a painter clipped to that cell (`ui.painter_at(frame.grid)`…), so nothing
+/// can draw outside its box. The ruler and the grid share one cell (`time`):
+/// the playhead and the cursor run through both.
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub overview: Rect,
+    pub ruler: Rect,
+    pub grid: Rect,
+    /// Ruler and grid together.
+    pub time: Rect,
+    /// The header column beside the grid (track names, the keys).
+    pub heads: Rect,
+    /// The vertical bar beside the grid.
+    pub vbar: Rect,
+    /// The lane under the grid, and the gap between them (where its grip is).
+    pub lane: Option<Rect>,
+    pub lane_gap: Option<Rect>,
+    cells: [Option<Rect>; 9],
+}
+
+impl Frame {
+    /// Lay `rect` out with a header column `head_w` wide and, when
+    /// `lane_h` is given, a lane that tall under the grid.
+    pub fn layout(rect: Rect, head_w: f32, lane_h: Option<f32>) -> Self {
+        let m = theme::m();
+        let [head_c, time_c, bar_c] = flex::row(rect, [Px(head_w), Grow(1.0), Px(VBar::width())], GAP);
+        let (top, body, lane_row) = match lane_h {
+            Some(h) => {
+                let [a, b, c] = flex::col(rect, [Px(m.overview_h), Grow(1.0), Px(h)], GAP);
+                (a, b, Some(c))
+            }
+            None => {
+                let [a, b] = flex::col(rect, [Px(m.overview_h), Grow(1.0)], GAP);
+                (a, b, None)
+            }
+        };
+        let cell = |col: Rect, row: Rect| Rect::from_x_y_ranges(col.x_range(), row.y_range());
+        let time = cell(time_c, body);
+        let [ruler, grid] = flex::col(time, [Px(m.ruler_h), Grow(1.0)], 0.0);
+        let head_cell = cell(head_c, body);
+        let bar_cell = cell(bar_c, body);
+        let lane = lane_row.map(|r| cell(time_c, r));
+        Frame {
+            overview: cell(time_c, top),
+            ruler,
+            grid,
+            time,
+            heads: Rect::from_x_y_ranges(head_c.x_range(), grid.y_range()),
+            vbar: Rect::from_x_y_ranges(bar_c.x_range(), grid.y_range()),
+            lane,
+            lane_gap: lane.map(|l| Rect::from_x_y_ranges(time_c.x_range(), grid.bottom()..=l.top())),
+            cells: [
+                Some(cell(head_c, top)),
+                Some(cell(bar_c, top)),
+                Some(head_cell),
+                Some(time),
+                Some(bar_cell),
+                lane_row.map(|r| cell(head_c, r)),
+                lane,
+                lane_row.map(|r| cell(bar_c, r)),
+                Some(cell(time_c, top)),
+            ],
+        }
+    }
+
+    /// The frame: `rect` in the ground, then every cell as a flat surface.
+    /// Paint this first; the cells' content goes on top.
+    pub fn paint(&self, painter: &Painter, rect: Rect) {
+        gap::Frame::paint(painter, rect, theme::GROUND, 0.0);
+        for c in self.cells.iter().flatten() {
+            gap::Frame::surface(painter, *c, theme::SURFACE);
+        }
+    }
+}
 
 /// The horizontal view of a time editor: where it starts and how zoomed it is.
 #[derive(Clone, Copy, Debug)]
@@ -137,7 +226,11 @@ impl Overview {
         for x in [thumb.left() + HANDLE * 0.5, thumb.right() - HANDLE * 0.5] {
             let y = thumb.y_range();
             let h = y.span() * 0.22;
-            painter.vline(x, egui::Rangef::new(y.min + h, y.max - h), stroke(2.0, if hot { theme::INK } else { theme::INK_DIM }));
+            painter.vline(
+                x,
+                egui::Rangef::new(y.min + h, y.max - h),
+                stroke(2.0, if hot { theme::INK } else { theme::INK_DIM }),
+            );
         }
     }
 
@@ -287,7 +380,11 @@ impl VBar {
         for y in [thumb.top() + HANDLE * 0.5, thumb.bottom() - HANDLE * 0.5] {
             let x = thumb.x_range();
             let w = x.span() * 0.28;
-            painter.hline(egui::Rangef::new(x.min + w, x.max - w), y, stroke(2.0, if hot { theme::INK } else { theme::INK_DIM }));
+            painter.hline(
+                egui::Rangef::new(x.min + w, x.max - w),
+                y,
+                stroke(2.0, if hot { theme::INK } else { theme::INK_DIM }),
+            );
         }
     }
 }
@@ -295,9 +392,10 @@ impl VBar {
 /// Width of a viewport bar's zoom handles (wide targets).
 const HANDLE: f32 = 14.0;
 
-/// A scrollbar's track: a sunken well with its outline.
+/// A scrollbar's track (gap borders): the bar's whole cell, sunken, no
+/// outline; the gaps around the cell are its edges and its padding.
 fn paint_track(painter: &Painter, r: Rect) {
-    theme::outlined(painter, r, theme::CORNER, theme::SUNKEN);
+    painter.rect_filled(r, 0.0, theme::SUNKEN);
 }
 
 /// A scrollbar thumb (catalog-next, settled): a see-through window, the button
@@ -307,7 +405,12 @@ fn paint_thumb(painter: &Painter, thumb: Rect, hot: bool) {
     // See-through: the fill, then the outline as a stroke (a filled outline
     // rect under it would make the window opaque).
     painter.rect_filled(thumb.shrink(theme::OUTLINE_W), cr(2), theme::PLATE.gamma_multiply(a));
-    painter.rect_stroke(thumb, cr(3), stroke(theme::OUTLINE_W, theme::outline_of(theme::PLATE)), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        thumb,
+        cr(3),
+        stroke(theme::OUTLINE_W, theme::outline_of(theme::PLATE)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Auto-scroll while a drag is held at or past an edge of the view: how many
@@ -525,5 +628,42 @@ mod loop_tests {
         assert_eq!(super::loop_span(1150.0, 390.0, 384), (384, 1152), "either direction");
         assert_eq!(super::loop_span(400.0, 410.0, 384), (384, 768), "at least a step");
         assert_eq!(super::loop_span(410.4, 400.6, 1), (401, 410), "off-grid, at tick precision");
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    use egui::vec2;
+
+    #[test]
+    fn cells_are_one_gap_apart_and_never_overlap() {
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 500.0));
+        let m = theme::m();
+        let f = Frame::layout(rect, 120.0, Some(80.0));
+        let lane = f.lane.unwrap();
+        // columns: header | time | bar, one gap between each
+        assert_eq!(f.grid.left() - f.heads.right(), GAP);
+        assert_eq!(f.vbar.left() - f.grid.right(), GAP);
+        assert_eq!(f.vbar.right(), rect.right());
+        // rows: overview | ruler + grid | lane
+        assert_eq!(f.ruler.top() - f.overview.bottom(), GAP);
+        assert_eq!(f.ruler.bottom(), f.grid.top(), "the ruler sits on the grid");
+        assert_eq!(f.ruler.height(), m.ruler_h);
+        assert_eq!(lane.top() - f.grid.bottom(), GAP);
+        assert_eq!((lane.height(), lane.bottom()), (80.0, rect.bottom()));
+        assert_eq!(f.lane_gap.unwrap().height(), GAP);
+        // the bar and the header column run exactly beside the grid; the overview over it
+        assert_eq!((f.vbar.top(), f.vbar.bottom()), (f.grid.top(), f.grid.bottom()));
+        assert_eq!(f.heads.y_range(), f.grid.y_range());
+        assert_eq!(f.overview.x_range(), f.grid.x_range());
+        // every painted cell is inside the rect and no two overlap
+        let cells: Vec<Rect> = f.cells.iter().flatten().copied().collect();
+        for (i, a) in cells.iter().enumerate() {
+            assert!(rect.contains_rect(*a));
+            for b in &cells[i + 1..] {
+                assert!(!a.intersects(*b), "{a:?} overlaps {b:?}");
+            }
+        }
     }
 }

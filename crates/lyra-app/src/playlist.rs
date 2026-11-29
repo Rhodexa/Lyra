@@ -33,7 +33,6 @@
 //! after), Ctrl+U (the selected audio clips get their own copy, to change apart), ←→ move by snap (Ctrl = 4 bars), ↑↓ move to the track above/below, Esc.
 
 use crate::app::UiState;
-use crate::widgets::Hint;
 use crate::browser::SampleDrag;
 use crate::keys::Action;
 use crate::pool::{AudioDrag, AutomationDrag, PatternDrag};
@@ -42,6 +41,7 @@ use crate::theme::{self, cr, stroke};
 use crate::timeline::{self, Input, Overview, OverviewDrag, RowView, TimeView, VBar, VDrag, Wheel};
 use crate::waveform::{self, End};
 use crate::widgets;
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, StrokeKind, Ui};
 use lyra_model::{Audio, Clip, History, Project, Source, TICKS_PER_BAR, TICKS_PER_STEP};
 
@@ -451,32 +451,21 @@ impl Playlist {
         samples: &mut Samples,
         out: &mut Vec<Action>,
     ) {
-        let m = theme::m();
         self.selection.retain(|&i| i < p.clips.len());
 
         let size = ui.available_size().max(vec2(420.0, 200.0));
         // Hover only: the editor reads the mouse itself, and a sensing canvas would
         // win egui's hit test over the docked panels' resize edges.
         let (rect, _resp) = ui.allocate_exact_size(size, Sense::hover());
-        // The vertical bar runs down the right of the grid, thinner than the overview.
-        let vbar_w = VBar::width();
-        let right = rect.right() - vbar_w - 2.0;
-        let overview_r =
-            Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top()), pos2(right, rect.top() + m.overview_h));
-        let ruler = Rect::from_min_max(
-            pos2(overview_r.left(), overview_r.bottom() + 2.0),
-            pos2(right, overview_r.bottom() + 2.0 + m.ruler_h),
-        );
-        let grid = Rect::from_min_max(pos2(ruler.left(), ruler.bottom()), pos2(right, rect.bottom()));
+        // The frame (gap borders): overview, ruler + grid, track headers, the bar.
+        let frame = timeline::Frame::layout(rect, HEADER_W, None);
+        let (overview_r, ruler, grid) = (frame.overview, frame.ruler, frame.grid);
         let vbar_lock = match self.drag {
             Drag::VBar(d) => Some(d.span()),
             _ => None,
         };
-        let vbar = VBar {
-            rect: Rect::from_min_max(pos2(right + 2.0, grid.top()), pos2(rect.right(), grid.bottom())),
-            lock: vbar_lock,
-        };
-        let headers = Rect::from_min_max(pos2(rect.left(), grid.top()), pos2(grid.left(), grid.bottom()));
+        let vbar = VBar { rect: frame.vbar, lock: vbar_lock };
+        let headers = frame.heads;
         let song_len = p.song_length() as f32;
         let overview_lock = match self.drag {
             Drag::Overview(d) => Some(d.span()),
@@ -731,7 +720,10 @@ impl Playlist {
 
         // ── Paint ──
         let view = self.view(grid);
-        let painter = ui.painter_at(rect);
+        // Each cell paints only inside itself.
+        frame.paint(ui.painter(), rect);
+        let painter = ui.painter_at(grid);
+        let on_time = ui.painter_at(frame.time);
         self.paint_grid(&painter, &view, p, song_len);
         // Handles show on the clip under the mouse (or the one being changed).
         let hot = match self.drag {
@@ -761,12 +753,17 @@ impl Playlist {
             let light = theme::L_MINT;
             painter.rect_filled(r, cr(2), light.mid.gamma_multiply(0.22));
             let strip = Rect::from_min_max(r.min, pos2(r.right(), (r.top() + 14.0).min(r.bottom())));
-            painter.rect_filled(strip, egui::CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, light.mid.gamma_multiply(0.45));
+            painter.rect_filled(
+                strip,
+                egui::CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 },
+                light.mid.gamma_multiply(0.45),
+            );
         }
         if let (Drag::Select { from, .. }, Some(pos)) = (&self.drag, pos) {
             timeline::paint_rubber_band(&painter, *from, pos);
         }
-        self.paint_headers(&painter, &view, headers, p);
+        self.paint_headers(&ui.painter_at(headers), &view, headers, p);
+        let painter = ui.painter_at(overview_r);
         overview.paint(&painter, &self.time, matches!(self.drag, Drag::Overview(_)), || {
             for c in &p.clips {
                 let x0 = overview.x_of(&self.time, c.start as f32);
@@ -781,13 +778,13 @@ impl Playlist {
                 );
             }
         });
-        vbar.paint(&painter, &self.rows(grid, p.tracks.len()), matches!(self.drag, Drag::VBar(_)));
-        timeline::paint_ruler(&painter, &self.time, ruler, song_len, Some((playhead as f32, playing)), grid);
+        vbar.paint(&ui.painter_at(frame.vbar), &self.rows(grid, p.tracks.len()), matches!(self.drag, Drag::VBar(_)));
+        timeline::paint_ruler(&on_time, &self.time, ruler, song_len, Some((playhead as f32, playing)), grid);
         if let Some(range) = self.looped {
-            timeline::paint_loop(&painter, &self.time, ruler, grid, range);
+            timeline::paint_loop(&on_time, &self.time, ruler, grid, range);
         }
         if let Some(pos) = pos.filter(|p| hovering && (grid.contains(*p) || ruler.contains(*p))) {
-            timeline::paint_cursor(&painter, pos.x, ruler, grid);
+            timeline::paint_cursor(&on_time, pos.x, ruler, grid);
         }
     }
 

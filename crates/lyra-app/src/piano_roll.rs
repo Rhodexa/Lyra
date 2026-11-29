@@ -41,8 +41,6 @@ mod typing;
 const LANE_H: f32 = 56.0;
 const LANE_MIN: f32 = 32.0;
 /// The gap between the grid and the lane: the seam you drag to resize it.
-/// The gap between the grid and the lane (gap borders: one gap, like every seam).
-const SEAM: f32 = lyra_kit::gap::GAP;
 const BEAT: u32 = TICKS_PER_STEP * 4;
 
 pub const SNAPS: [(&str, u32); 7] =
@@ -475,32 +473,19 @@ impl PianoRoll {
         // Hover only: the editor reads the mouse itself, and a sensing canvas would
         // win egui's hit test over the docked panels' resize edges.
         let (rect, _resp) = ui.allocate_exact_size(size, Sense::hover());
-        // The vertical bar runs down the right of the grid, thinner than the overview.
-        let vbar_w = VBar::width();
-        let right = rect.right() - vbar_w - 2.0;
-        let overview_r =
-            Rect::from_min_max(pos2(rect.left() + m.keys_w, rect.top()), pos2(right, rect.top() + m.overview_h));
-        let ruler = Rect::from_min_max(
-            pos2(overview_r.left(), overview_r.bottom() + 2.0),
-            pos2(right, overview_r.bottom() + 2.0 + m.ruler_h),
-        );
-        // The lane keeps at least a few rows of grid above it.
-        let lane_max = (rect.bottom() - ruler.bottom() - SEAM - 4.0 * self.row_h).max(LANE_MIN);
+        // The frame (gap borders): overview, ruler + grid, keys, the bar, the
+        // velocity lane; one gap apart. The lane keeps a few rows of grid above it.
+        let fixed = m.overview_h + m.ruler_h + 2.0 * lyra_kit::gap::GAP;
+        let lane_max = (rect.height() - fixed - 4.0 * self.row_h).max(LANE_MIN);
         self.lane_h = self.lane_h.clamp(LANE_MIN, lane_max);
-        let grid = Rect::from_min_max(
-            pos2(overview_r.left(), ruler.bottom()),
-            pos2(right, rect.bottom() - self.lane_h - SEAM),
-        );
-        let keys_r = Rect::from_min_max(pos2(rect.left(), grid.top()), pos2(grid.left(), grid.bottom()));
-        let vel = Rect::from_min_max(pos2(grid.left(), grid.bottom() + SEAM), pos2(right, rect.bottom()));
+        let frame = timeline::Frame::layout(rect, m.keys_w, Some(self.lane_h));
+        let (overview_r, ruler, grid, keys_r) = (frame.overview, frame.ruler, frame.grid, frame.heads);
+        let vel = frame.lane.unwrap_or(grid);
         let vbar_lock = match self.drag {
             Drag::VBar(d) => Some(d.span()),
             _ => None,
         };
-        let vbar = VBar {
-            rect: Rect::from_min_max(pos2(right + 2.0, grid.top()), pos2(rect.right(), grid.bottom())),
-            lock: vbar_lock,
-        };
+        let vbar = VBar { rect: frame.vbar, lock: vbar_lock };
 
         let input = timeline::Input::read(ui, rect);
         let Input {
@@ -721,17 +706,21 @@ impl PianoRoll {
 
         // ── Paint ──
         let view = self.view(grid); // the drag may have scrolled or zoomed
-        let painter = ui.painter_at(rect);
+                                    // Each cell paints only inside itself.
+        frame.paint(ui.painter(), rect);
+        let on_grid = ui.painter_at(grid);
+        let on_time = ui.painter_at(frame.time);
         let play = playhead as f32;
-        self.paint_grid(&painter, &view, pattern_ticks, scale, root);
-        self.paint_typing_under(&painter, &view, color);
-        self.paint_notes(&painter, &view, p, pat, ch, color, playing.then_some(playhead));
+        self.paint_grid(&on_grid, &view, pattern_ticks, scale, root);
+        self.paint_typing_under(&on_grid, &view, color);
+        self.paint_notes(&on_grid, &view, p, pat, ch, color, playing.then_some(playhead));
         let mouse = pos.filter(|p| hovering && grid.contains(*p));
-        self.paint_bends(&painter, &view, p.patterns[pat].notes(ch_id), theme::shade(color, 1.15), mouse);
-        self.paint_typing_over(&painter, &view, ruler, color);
+        self.paint_bends(&on_grid, &view, p.patterns[pat].notes(ch_id), theme::shade(color, 1.15), mouse);
+        self.paint_typing_over(&on_time, &view, ruler, color);
         if let (Drag::Select { from, .. }, Some(pos)) = (&self.drag, pos) {
-            timeline::paint_rubber_band(&painter, *from, pos);
+            timeline::paint_rubber_band(&on_grid, *from, pos);
         }
+        let painter = ui.painter_at(overview_r);
         // A tiny silhouette of the channel's notes, so you can see where things are.
         overview.paint(&painter, &self.time, matches!(self.drag, Drag::Overview(_)), || {
             for n in p.patterns[pat].notes(ch_id) {
@@ -745,14 +734,14 @@ impl PianoRoll {
                 );
             }
         });
-        vbar.paint(&painter, &self.rows(grid), matches!(self.drag, Drag::VBar(_)));
+        vbar.paint(&ui.painter_at(frame.vbar), &self.rows(grid), matches!(self.drag, Drag::VBar(_)));
         // Playhead: a bright line while playing, a dim marker (where Play starts) when stopped.
-        timeline::paint_ruler(&painter, &self.time, ruler, pattern_ticks, Some((play, playing)), grid);
+        timeline::paint_ruler(&on_time, &self.time, ruler, pattern_ticks, Some((play, playing)), grid);
         if let Some(range) = self.looped {
-            timeline::paint_loop(&painter, &self.time, ruler, grid, range);
+            timeline::paint_loop(&on_time, &self.time, ruler, grid, range);
         }
         if let Some(pos) = pos.filter(|p| hovering && (grid.contains(*p) || ruler.contains(*p))) {
-            timeline::paint_cursor(&painter, pos.x, ruler, grid);
+            timeline::paint_cursor(&on_time, pos.x, ruler, grid);
         }
         let sounding: Vec<u8> = if playing {
             p.patterns[pat]
@@ -764,8 +753,8 @@ impl PianoRoll {
         } else {
             Vec::new()
         };
-        self.paint_keys(&painter, &view, keys_r, color, live_keys, &sounding, scale, root);
-        self.paint_velocity(&painter, &view, vel, p, pat, ch_id, color);
+        self.paint_keys(&ui.painter_at(keys_r), &view, keys_r, color, live_keys, &sounding, scale, root);
+        self.paint_velocity(&ui.painter_at(vel), &view, vel, p, pat, ch_id, color);
         if let (Drag::VelLine { from, .. }, Some(pos)) = (&self.drag, pos) {
             // The ruler you're drawing with: a thin line with a dot at each end.
             let to = pos2(pos.x, pos.y.clamp(vel.top() + 2.0, vel.bottom() - 2.0));
@@ -778,8 +767,9 @@ impl PianoRoll {
         }
         if on_seam {
             // The splitter grip: the gap itself lights (the same one as the panels' seams).
-            let gap = Rect::from_min_max(pos2(grid.left(), grid.bottom()), pos2(right, vel.top()));
-            widgets::gap_grip(ui.ctx(), ui.layer_id(), gap, matches!(self.drag, Drag::Lane { .. }));
+            if let Some(gap) = frame.lane_gap {
+                widgets::gap_grip(ui.ctx(), ui.layer_id(), gap, matches!(self.drag, Drag::Lane { .. }));
+            }
         }
     }
 
