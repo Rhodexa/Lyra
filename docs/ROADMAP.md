@@ -60,6 +60,9 @@ views built from them:
       in the ground colour holding borderless surfaces one gap apart; nobody draws lines. The tool is
       `lyra_kit::gap`; tabs, panel headers, plate tags and the audio editor use it. Next: the other views that
       still draw their own lines (area header line, mixer, piano roll lanes, rack, dialogs).
+      Rule: every panel is a self-contained viewport; it paints only through its own `ui.painter()` (clipped
+      to it). `ctx.layer_painter` is for things that float on purpose (drag ghost, drawers, hints) and the
+      window's ground. The grip is the gap (lit only inside it).
 - [ ] **Layout tools instead of hand placement.** ~116 hand-placed offsets in `lyra-app` (rect edge ± a number);
       worst: mixer (18, no flex), recorder plate (`y += row`), playlist track headers, app.rs. Move them to
       `flex` / `gap`. (Drawing coordinates inside timelines and widget internals are fine.)
