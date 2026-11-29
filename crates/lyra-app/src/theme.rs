@@ -393,11 +393,22 @@ pub const L_LAVENDER: Light = light(0xf2e4ff, 0xdcc6fa, 0xb9a0e7, 0xa28acb, 0x7d
 pub const L_PINK: Light = light(0xffe5f2, 0xffc5df, 0xed9fc3, 0xd485aa, 0xa36683);
 pub const L_PEACH: Light = light(0xffeadc, 0xffd0b4, 0xeeab8d, 0xd48e76, 0xa66d5e);
 pub const L_AMBER: Light = light(0xfff2d3, 0xf5dba5, 0xdfbd7b, 0xc3a068, 0x927a55);
-pub const L_LIME: Light = light(0xefffd7, 0xd7f4b4, 0xb3d989, 0x96bc72, 0x73915b);
 
-/// Channel lights, cycled. The first six keep the order of the old channel
-/// colours, so saved projects keep their look.
-pub const LIGHTS: [Light; 8] = [L_MINT, L_PINK, L_BLUE, L_LAVENDER, L_PEACH, L_AMBER, L_CYAN, L_LIME];
+// Content lights: the same pastels, a touch more saturated (blue, lavender,
+// cyan most), so instruments, clips and notes read as paint next to the
+// chrome's own mint and gold. Chrome keeps using the L_ lights above.
+const C_BLUE: Light = light(0xe0eaff, 0xbbccff, 0x86a9f6, 0x7190d8, 0x5973ab);
+const C_AMBER: Light = light(0xfff2d3, 0xf9dca1, 0xe4bf76, 0xc8a163, 0x957b52);
+const C_LAVENDER: Light = light(0xf2e4ff, 0xdbc1ff, 0xb799ee, 0xa084d2, 0x7c65a3);
+const C_PEACH: Light = light(0xffeadc, 0xffd0b4, 0xf0aa8b, 0xd68d74, 0xa86c5c);
+const C_CYAN: Light = light(0xd8fbff, 0xaaf2fb, 0x79d5e5, 0x61bbcd, 0x508c9b);
+const C_MINT: Light = light(0xd5ffe7, 0xb2f7d3, 0x8ae1b8, 0x73cca5, 0x61927a);
+const C_ORCHID: Light = light(0xfce5fb, 0xf4c2f0, 0xdf9cdb, 0xc583c1, 0x986895);
+
+/// Content lights (channels, patterns, clips), cycled. Starts on blue → gold,
+/// warm and cool alternating; green comes late and only once, so Lyra's mint
+/// stays the interface's colour.
+pub const LIGHTS: [Light; 8] = [C_BLUE, C_AMBER, C_LAVENDER, C_PEACH, C_CYAN, L_PINK, C_MINT, C_ORCHID];
 
 pub fn channel_light(i: usize) -> Light {
     LIGHTS[i % LIGHTS.len()]
