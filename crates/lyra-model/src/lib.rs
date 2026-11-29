@@ -187,7 +187,13 @@ impl Pattern {
         let notes = self.notes.entry(ch).or_default();
         notes.clear();
         for step in (0..length).step_by(every.max(1) as usize) {
-            notes.push(Note { start: step * TICKS_PER_STEP, len: TICKS_PER_STEP, key: DEFAULT_KEY, velocity: 0.8, bend: None });
+            notes.push(Note {
+                start: step * TICKS_PER_STEP,
+                len: TICKS_PER_STEP,
+                key: DEFAULT_KEY,
+                velocity: 0.8,
+                bend: None,
+            });
         }
     }
 }
@@ -673,6 +679,21 @@ impl Project {
         index + 1
     }
 
+    /// Removes these patterns and every clip that plays them. A song always
+    /// keeps one pattern: removing them all leaves a fresh empty one.
+    pub fn remove_patterns(&mut self, ids: &[PatternId]) {
+        self.patterns.retain(|p| !ids.contains(&p.id));
+        self.clips.retain(|c| c.pattern().is_none_or(|id| !ids.contains(&id)));
+        if self.patterns.is_empty() {
+            self.add_pattern();
+        }
+    }
+
+    /// Patterns no clip in the arrangement plays.
+    pub fn unused_patterns(&self) -> Vec<PatternId> {
+        self.patterns.iter().map(|p| p.id).filter(|&id| !self.clips.iter().any(|c| c.pattern() == Some(id))).collect()
+    }
+
     pub fn pattern_index(&self, id: PatternId) -> Option<usize> {
         self.patterns.iter().position(|p| p.id == id)
     }
@@ -978,6 +999,24 @@ mod tests {
         assert!(h.redo(&mut proj));
         h.checkpoint(&proj); // a no-op after redo keeps nothing broken
         assert_eq!(proj.bpm, 128.0);
+    }
+
+    #[test]
+    fn removing_patterns_takes_their_clips_and_always_leaves_one() {
+        let mut p = Project::default();
+        let (a, b) = (p.add_pattern(), p.add_pattern());
+        let (a, b) = (p.patterns[a].id, p.patterns[b].id);
+        p.add_clip(Clip::of_pattern(a, 0, 0, TICKS_PER_BAR));
+        p.add_clip(Clip::of_pattern(b, 1, 0, TICKS_PER_BAR));
+        let before = p.patterns.len();
+        assert!(!p.unused_patterns().contains(&a) && !p.unused_patterns().contains(&b));
+        p.remove_patterns(&[a]);
+        assert_eq!(p.patterns.len(), before - 1);
+        assert!(p.clips.iter().all(|c| c.pattern() == Some(b)), "a's clip went with it");
+        let all: Vec<_> = p.patterns.iter().map(|q| q.id).collect();
+        p.remove_patterns(&all);
+        assert_eq!(p.patterns.len(), 1, "a fresh one is left");
+        assert!(p.clips.is_empty());
     }
 
     #[test]

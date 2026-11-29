@@ -13,10 +13,10 @@
 //!   many controls it moves. Click, double-click, drag: the same.
 
 use crate::app::UiState;
-use crate::widgets::Hint;
 use crate::flex::{self, Grow, Px};
 use crate::theme::{self, cr, stroke};
 use crate::widgets;
+use crate::widgets::Hint;
 use egui::{pos2, vec2, Align2, FontId, Rect, Response, Sense, Ui};
 use lyra_model::{AudioId, AutomationId, History, Project};
 
@@ -66,8 +66,13 @@ fn plate(ui: &mut Ui, id: egui::Id, name: &str, light: theme::Light, chosen: boo
 pub fn patterns(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState) {
     let m = theme::m();
     ui.spacing_mut().item_spacing.y = theme::SEAM;
-    let mut clone = None;
+    let ids: Vec<_> = p.patterns.iter().map(|q| q.id).collect();
+    st.pool_selection.retain(|id| ids.contains(id));
+    let (mut clone, mut delete, mut select_unused) = (None, None, false);
+    let top = ui.cursor().min;
     for i in 0..p.patterns.len() {
+        let id = ids[i];
+        let picked = st.pool_selection.contains(&id);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), m.step_h * 1.6), Sense::click_and_drag());
         let light = theme::channel_light(i);
         let chosen = !st.place_audio && !st.place_automation && st.pattern == i;
@@ -87,16 +92,38 @@ pub fn patterns(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState)
             theme::WELL.gamma_multiply(0.85),
         );
         painter.galley(at + vec2(3.0, 1.0), galley, ink);
-        if chosen {
+        if picked {
+            // Picked for Delete: a full outline in the pattern's light.
+            painter.rect_filled(r.shrink(1.0), cr(3), light.mid.gamma_multiply(0.1));
+            painter.rect_stroke(r, cr(4), stroke(2.0, light.mid), egui::StrokeKind::Inside);
+        } else if chosen {
             painter.rect_stroke(r, cr(4), stroke(1.0, light.mid.gamma_multiply(0.7)), egui::StrokeKind::Inside);
         }
         if resp.drag_started() {
             egui::DragAndDrop::set_payload(ui.ctx(), PatternDrag(p.patterns[i].id));
         }
         let resp = resp.hint(
-            "Click: the next click on the arrangement places it · double-click: open · drag: onto a track · right-click: clone",
+            "Click: the next click on the arrangement places it · double-click: open · drag: onto a track · \
+             Ctrl/Shift+click: pick several (Delete removes them) · right-click: more",
         );
-        if resp.clicked() {
+        let mods = ui.input(|i| i.modifiers);
+        if resp.clicked() && mods.command {
+            // Ctrl+click: pick or unpick this one.
+            if picked {
+                st.pool_selection.retain(|&x| x != id);
+            } else {
+                st.pool_selection.push(id);
+            }
+        } else if resp.clicked() && mods.shift {
+            // Shift+click: everything from the current pattern to this one.
+            let (a, b) = (st.pattern.min(i), st.pattern.max(i));
+            for &x in &ids[a..=b.min(ids.len() - 1)] {
+                if !st.pool_selection.contains(&x) {
+                    st.pool_selection.push(x);
+                }
+            }
+        } else if resp.clicked() {
+            st.pool_selection.clear();
             if crate::browser::double_click(ui, "pool-last-pattern-click", i) {
                 st.open_pattern = Some(i);
             }
@@ -105,21 +132,55 @@ pub fn patterns(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState)
             st.place_automation = false;
             st.clip = None;
         }
-        // Right-click: an LCD drawer at the mouse.
-        if widgets::context_drawer(ui, &resp, ("pool-pattern", i), 160.0, || vec![widgets::DropRow::text("Clone")]).is_some() {
-            clone = Some(i);
+        // Right-click: an LCD drawer at the mouse. Delete takes the picked
+        // patterns if this is one of them, else just this one.
+        let several = picked && st.pool_selection.len() > 1;
+        let n = st.pool_selection.len();
+        let rows = || {
+            let del = if several { format!("Delete {n} patterns") } else { "Delete".to_string() };
+            vec![widgets::DropRow::text("Clone"), widgets::DropRow::text(&del), widgets::DropRow::text("Select unused")]
+        };
+        match widgets::context_drawer(ui, &resp, ("pool-pattern", i), 190.0, rows) {
+            Some(0) => clone = Some(i),
+            Some(1) => delete = Some(if several { st.pool_selection.clone() } else { vec![id] }),
+            Some(2) => select_unused = true,
+            _ => {}
         }
     }
     if let Some(i) = clone {
         h.checkpoint(p);
         st.pattern = p.clone_pattern(i);
     }
+    if let Some(ids) = delete {
+        delete_patterns(p, h, st, &ids);
+    }
+    if select_unused {
+        st.pool_selection = p.unused_patterns();
+    }
+    let rows = Rect::from_min_max(top, egui::pos2(top.x + ui.available_width(), ui.cursor().min.y));
+    st.pool_hovered |= ui.rect_contains_pointer(rows);
     ui.add_space(4.0);
     if widgets::wide_key(ui, "+ New pattern", "A new empty pattern").clicked() {
         h.checkpoint(p);
         st.pattern = p.add_pattern();
         st.place_audio = false;
         st.place_automation = false;
+        st.clip = None;
+    }
+}
+
+/// Remove patterns and the clips that play them (one undo step), keeping
+/// the current pattern if it survives.
+pub fn delete_patterns(p: &mut Project, h: &mut History, st: &mut UiState, ids: &[lyra_model::PatternId]) {
+    if ids.is_empty() {
+        return;
+    }
+    h.checkpoint(p);
+    let current = p.patterns.get(st.pattern).map(|q| q.id);
+    p.remove_patterns(ids);
+    st.pattern = current.and_then(|id| p.pattern_index(id)).unwrap_or(0).min(p.patterns.len() - 1);
+    st.pool_selection.retain(|id| !ids.contains(id));
+    if st.clip.is_some_and(|c| p.clip_index(c).is_none()) {
         st.clip = None;
     }
 }
@@ -230,9 +291,8 @@ pub fn audio(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState, pl
             if resp.drag_started() {
                 egui::DragAndDrop::set_payload(ui.ctx(), AudioDrag(id));
             }
-            let resp = resp.hint(
-                "Click: the next click on the arrangement places it · double-click: open · drag: onto a track",
-            );
+            let resp = resp
+                .hint("Click: the next click on the arrangement places it · double-click: open · drag: onto a track");
             if resp.clicked() {
                 if crate::browser::double_click(ui, "pool-last-audio-click", id) {
                     st.open_audio = Some(id);
@@ -246,7 +306,12 @@ pub fn audio(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState, pl
             let mut insert = p.audio[i].mixer;
             let inserts = p.mixer.len().saturating_sub(1);
             let rows: Vec<_> = (0..=inserts)
-                .map(|t| widgets::DropRow { label: widgets::insert_label(t), icon: None, detail: p.mixer[t].name.clone(), ..Default::default() })
+                .map(|t| widgets::DropRow {
+                    label: widgets::insert_label(t),
+                    icon: None,
+                    detail: p.mixer[t].name.clone(),
+                    ..Default::default()
+                })
                 .collect();
             let (mut r, picked) =
                 widgets::dropdown_compact(ui, ("audio-insert", i), vec2(m.step_h, m.step_h), &rows, insert, 200.0);
@@ -254,7 +319,11 @@ pub fn audio(ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState, pl
                 insert = t;
                 r.mark_changed();
             }
-            let r = if ui.memory(|m| m.any_popup_open()) { r } else { r.hint("The mixer insert it plays into (M = master)") };
+            let r = if ui.memory(|m| m.any_popup_open()) {
+                r
+            } else {
+                r.hint("The mixer insert it plays into (M = master)")
+            };
             if crate::rack::tracked(&r, h, p) {
                 p.audio[i].mixer = insert;
             }

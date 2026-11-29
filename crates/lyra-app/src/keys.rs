@@ -38,6 +38,8 @@ pub enum Action {
         alt: bool,
     },
     Delete,
+    /// Delete the patterns selected in the Patterns tab (and their clips).
+    DeletePatterns,
     SelectAll,
     Deselect,
     Copy,

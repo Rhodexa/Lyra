@@ -12,7 +12,7 @@ explains how the pieces fit; this is the quick reference.
 | Pattern / song | `L`, or PAT / SONG in the top bar |
 | Where's the playhead? | the overview bar above each ruler shows it as a gold line · `F` slides the view to it (the area under the mouse) |
 | Design panel | `F12`: every size on a live slider; see [workshop/design](../workshop/design/README.md) |
-| Patterns | the right panel's **Patterns** tab (+ New pattern, right-click to clone), or `[` / `]` |
+| Patterns | the right panel's **Patterns** tab (+ New pattern; right-click: Clone, Delete, Select unused), or `[` / `]` · Ctrl+click / Shift+click pick several, then `Delete` (mouse over the tab) or the context bar removes them with their clips |
 | Play notes | typing keyboard: `Z`–`M` and `Q`–`P` rows; `-` / `=` octave (shown in the top bar) |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` |
 | What can I do here? | the **context bar** (bottom right) offers what fits the selection; `F3` shows the same at the mouse |

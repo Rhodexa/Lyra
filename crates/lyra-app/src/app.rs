@@ -86,6 +86,10 @@ pub struct UiState {
     /// and own settings. None = nothing picked (or a pattern / audio clip
     /// picked in the top bar or the browser).
     pub clip: Option<lyra_model::ClipId>,
+    /// Patterns picked in the Patterns tab with Ctrl/Shift+click (for Delete).
+    pub pool_selection: Vec<lyra_model::PatternId>,
+    /// The mouse is over the Patterns tab this frame (Delete goes there).
+    pub pool_hovered: bool,
     /// "Open this audio clip in the audio-clip editor" (a double-click).
     pub open_audio: Option<lyra_model::AudioId>,
     /// The current automation (the automation editor shows it), and "open
@@ -135,6 +139,8 @@ impl Default for UiState {
             preview: None,
             previewing: None,
             stop_preview: false,
+            pool_selection: Vec::new(),
+            pool_hovered: false,
             add_folder: false,
             show_browser: true,
             mixer_selected: 1,
@@ -643,7 +649,13 @@ impl LyraApp {
     /// area's actions for what's selected there.
     fn context_items(&self) -> Vec<(Action, String)> {
         let area = &self.areas[self.key_area];
-        match area.editor {
+        // Patterns picked in the Patterns tab come first, whatever the area shows.
+        let n = self.ui.pool_selection.len();
+        let pool = (n > 0).then(|| {
+            (Action::DeletePatterns, if n == 1 { "Delete pattern".to_string() } else { format!("Delete {n} patterns") })
+        });
+        let mut items: Vec<(Action, String)> = pool.into_iter().collect();
+        items.extend(match area.editor {
             Editor::PianoRoll if !self.project.channels.is_empty() => {
                 let ch = self.ui.selected.min(self.project.channels.len() - 1);
                 let pat = self.ui.pattern.min(self.project.patterns.len() - 1);
@@ -651,7 +663,8 @@ impl LyraApp {
             }
             Editor::Arrangement => area.playlist.context(),
             _ => Vec::new(),
-        }
+        });
+        items
     }
 
     /// Play `data` from `from` to `to` seconds into mixer `track`, on its own.
@@ -1284,6 +1297,15 @@ impl LyraApp {
     }
 
     fn apply(&mut self, ctx: &egui::Context, a: Action, playing: bool, target: Option<usize>) {
+        // Delete over the Patterns tab with patterns picked there: those go.
+        let pool_delete = matches!(a, Action::Delete | Action::Backspace)
+            && self.ui.pool_hovered
+            && !self.ui.pool_selection.is_empty();
+        if a == Action::DeletePatterns || pool_delete {
+            let ids = std::mem::take(&mut self.ui.pool_selection);
+            crate::pool::delete_patterns(&mut self.project, &mut self.history, &mut self.ui, &ids);
+            return;
+        }
         if is_edit(a) && self.edit_in_area(ctx, a, target) {
             return;
         }
@@ -1531,6 +1553,7 @@ impl eframe::App for LyraApp {
         }
 
         self.ui.bottom_open = self.bottom_open;
+        self.ui.pool_hovered = false; // the Patterns tab sets it while drawn under the mouse
 
         // ── Top bar ──
         egui::TopBottomPanel::top("transport")
