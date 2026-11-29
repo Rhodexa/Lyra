@@ -60,11 +60,16 @@ pub struct SeqNote {
     pub channel: u16,
     pub key: u8,
     pub velocity: f32,
+    /// The note's tuning expression as it starts (semitones; 0 = none): a
+    /// bend that begins off the note's key. Sent with the note-on, so the
+    /// note is born there.
+    pub tuning: f32,
 }
 
 /// A note's bend, drawn in the piano roll: from `start`, over `len` ticks,
-/// its pitch moves `semitones` away along the automation curve (`tension`),
-/// and stays there. Plugins hear it as the note's tuning expression.
+/// its tuning moves from `begin` to `semitones` along the automation curve
+/// (`tension`), and stays there. Plugins hear it as the note's tuning
+/// expression.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeqBend {
     pub start: u32,
@@ -73,6 +78,7 @@ pub struct SeqBend {
     /// The note that bends (its start and key: what its id is made of).
     pub note_start: u32,
     pub note_key: u8,
+    pub begin: f32,
     pub semitones: f32,
     pub tension: f32,
 }
@@ -81,7 +87,7 @@ impl SeqBend {
     /// The tuning (semitones) at loop tick `t`.
     pub fn tuning_at(&self, t: f64) -> f32 {
         let u = if self.len == 0 { 1.0 } else { ((t - self.start as f64) / self.len as f64).clamp(0.0, 1.0) as f32 };
-        self.semitones * fade_curve(u, self.tension)
+        self.begin + (self.semitones - self.begin) * fade_curve(u, self.tension)
     }
 }
 
@@ -1175,6 +1181,13 @@ impl Engine {
                         event: Event::NoteOn { key: note.key, velocity: note.velocity, id },
                     });
                 }
+                // Born off its key (a bend that begins elsewhere): the tuning
+                // comes at the same sample, sorted right after the note-on.
+                if note.tuning != 0.0 && ch.events.len() < ch.events.capacity() {
+                    let expression = lyra_plugin::Expression::Tuning;
+                    let event = Event::NoteExpression { id, key: note.key, expression, value: note.tuning };
+                    ch.events.push(TimedEvent { offset: o, event });
+                }
                 self.shared.triggers[note.channel as usize].fetch_add(1, Relaxed);
                 if ch.choke > 0 && self.chokes.len() < self.chokes.capacity() {
                     self.chokes.push((o, ch.choke, note.channel as usize));
@@ -1409,7 +1422,7 @@ mod tests {
     #[test]
     fn a_bent_note_sends_its_tuning_as_it_goes() {
         // C4 for two beats, bending up 4 semitones over its second beat. One tick = 250 samples.
-        let bend = SeqBend { start: 96, len: 96, channel: 0, note_start: 0, note_key: 60, semitones: 4.0, tension: 0.0 };
+        let bend = SeqBend { start: 96, len: 96, channel: 0, note_start: 0, note_key: 60, begin: 0.0, semitones: 4.0, tension: 0.0 };
         let (mut eng, mut h) = create(48_000.0);
         let log = Arc::new(Mutex::new(Vec::new()));
         h.send(Command::AddChannel(ChannelSlot::new(Box::new(Recorder { log: log.clone(), clock: 0 }), 48_000.0)));
@@ -1443,8 +1456,29 @@ mod tests {
         assert!((half - 2.0).abs() < 0.2, "halfway: {half}");
     }
 
+    #[test]
+    fn a_note_born_off_its_key_gets_its_tuning_with_its_note_on() {
+        let (mut eng, mut h) = create(48_000.0);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        h.send(Command::AddChannel(ChannelSlot::new(Box::new(Recorder { log: log.clone(), clock: 0 }), 48_000.0)));
+        h.send(Command::SetTempo(120.0));
+        let seq = Sequence { length: 384, notes: vec![SeqNote { tuning: -2.0, ..note(96, 96) }], bends: vec![] };
+        h.send(Command::SetSequence(Box::new(seq)));
+        run(&mut eng, 64);
+        log.lock().unwrap().clear();
+        h.send(Command::Play);
+        run(&mut eng, 150 * 250);
+        let events: Vec<(u64, Event)> = log.lock().unwrap().clone();
+        let i = events.iter().position(|(_, e)| matches!(e, Event::NoteOn { .. })).expect("note on");
+        let (on_at, Event::NoteOn { id, .. }) = events[i] else { unreachable!() };
+        let (at, e) = &events[i + 1];
+        assert_eq!(*at, on_at, "the same sample");
+        let tuned = matches!(e, Event::NoteExpression { id: x, value, .. } if *x == id && *value == -2.0);
+        assert!(tuned, "right after its note-on: {e:?}");
+    }
+
     fn note(start: u32, len: u32) -> SeqNote {
-        SeqNote { start, len, channel: 0, key: 60, velocity: 1.0 }
+        SeqNote { start, len, channel: 0, key: 60, velocity: 1.0, tuning: 0.0 }
     }
 
     fn run(eng: &mut Engine, samples: usize) {

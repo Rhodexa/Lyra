@@ -2,15 +2,20 @@
 //! An articulation of the note itself ("be there by the end"); it knows
 //! nothing of other notes.
 //!
-//! * hover a note: a **dot** past its right end. **Drag it up or down**: where
-//!   the note arrives (in semitones; let go on its own row: no bend).
-//! * the bend is drawn as the pitch's way: along the note's row, a curve up
-//!   or down, then the new pitch held to the note's end (written there).
+//! * hover a note: a **dot** past each end. **Drag the right one up or
+//!   down**: where the note arrives; **the left one**: where it starts (a
+//!   scoop into the note from below or above). Let go on the note's own
+//!   row: no bend. The note's own key stays the pitch it *means* (MIDI
+//!   export writes it); the bend is offsets from it, like CLAP's tuning.
+//! * the bend is drawn as the pitch's way: from where it starts, a curve up
+//!   or down, then the pitch it arrives at held to the note's end (pitches
+//!   off the note's row are written beside their dots).
 //! * the **dot where it arrives** — up/down: which pitch; sideways: when it
 //!   gets there (at first, the note's end, and it stays at the end when the
 //!   note is resized; arrive earlier and the note holds the new pitch)
-//! * the **dot where the curve begins** — drag sideways: when the glide starts
-//!   (at first, with the note). **Alt**: off the grid.
+//! * the **dot where the curve begins** — up/down: which pitch the note
+//!   starts at; sideways: when the glide starts (at first, with the note).
+//!   **Alt**: off the grid.
 //! * the **ring** on the curve — drag up/down: bend it (starts slow and
 //!   arrives fast, or the other way). **Double-click**: straight again.
 //!   New bends get the last shape you made (or of the last bent note you
@@ -46,19 +51,24 @@ pub(super) struct Shape {
     /// The glide's box (start pitch to end pitch), for bending.
     pub span: Rect,
     pub rising: bool,
+    /// Where it starts and arrives (keys).
+    pub begin: u8,
     pub key: u8,
 }
 
 /// Note `i`'s bend, as drawn (None: no bend).
 pub(super) fn shape(v: &View, notes: &[Note], i: usize) -> Option<Shape> {
     let n = notes.get(i)?;
-    let (from, len, key) = n.glide()?;
+    let (from, len, begin, key) = n.glide()?;
     let tension = n.bend.map_or(0.0, |b| b.tension);
     let row = |key: u8| v.y(key) + v.row_h * 0.5;
-    let (ya, yb) = (row(n.key), row(key));
+    let (ya, yb) = (row(begin), row(key));
     let (x0, x1) = (v.x(from as f32), v.x((from + len) as f32));
     let note_end = v.x((n.start + n.len) as f32);
-    let mut way = vec![pos2(v.x(n.start as f32), ya)];
+    // Starting with the note, the start dot sits just before it (where it
+    // was pulled from, clear of the note's body); later, where the glide starts.
+    let start = if from == n.start { pos2(x0 - GRIP_OUT, ya) } else { pos2(x0, ya) };
+    let mut way = vec![pos2(start.x.min(v.x(n.start as f32)), ya)];
     for k in 0..=24 {
         let t = k as f32 / 24.0;
         way.push(pos2(x0 + (x1 - x0) * t, ya + (yb - ya) * lyra_engine::fade_curve(t, tension)));
@@ -71,13 +81,14 @@ pub(super) fn shape(v: &View, notes: &[Note], i: usize) -> Option<Shape> {
     let mid = lyra_engine::fade_curve(0.5, tension);
     let ring = (x1 - x0 >= 18.0 && (yb - ya).abs() >= v.row_h).then(|| pos2((x0 + x1) * 0.5, ya + (yb - ya) * mid));
     let span = Rect::from_two_pos(pos2(x0, ya), pos2(x1, yb));
-    Some(Shape { way, start: pos2(x0, ya), end, ring, span, rising: yb < ya, key })
+    Some(Shape { way, start, end, ring, span, rising: yb < ya, begin, key })
 }
 
-/// Where the "pull me" dot of a note without a bend sits.
-fn grip(v: &View, n: &Note) -> Pos2 {
+/// Where the "pull me" dots of a note without a bend sit: before it (where
+/// it starts) and after it (where it arrives).
+fn grips(v: &View, n: &Note) -> [Pos2; 2] {
     let r = v.note_rect(n);
-    pos2(r.right() + GRIP_OUT, r.center().y)
+    [pos2(r.left() - GRIP_OUT, r.center().y), pos2(r.right() + GRIP_OUT, r.center().y)]
 }
 
 /// What part of a bend is under the mouse.
@@ -115,9 +126,17 @@ fn near_line(pts: &[Pos2], pos: Pos2, d: f32) -> bool {
     })
 }
 
-/// The note (without a bend) whose "pull me" dot is under `pos`.
-pub(super) fn grip_hit(v: &View, notes: &[Note], pos: Pos2) -> Option<usize> {
-    (0..notes.len()).rev().find(|&i| notes[i].bend.is_none() && grip(v, &notes[i]).distance(pos) <= GRAB)
+/// The note (without a bend) whose "pull me" dot is under `pos`, and
+/// which: true = the one after it (where it arrives).
+pub(super) fn grip_hit(v: &View, notes: &[Note], pos: Pos2) -> Option<(usize, bool)> {
+    (0..notes.len()).rev().filter(|&i| notes[i].bend.is_none()).find_map(|i| {
+        let [before, after] = grips(v, &notes[i]);
+        if after.distance(pos) <= GRAB {
+            Some((i, true))
+        } else {
+            (before.distance(pos) <= GRAB).then_some((i, false))
+        }
+    })
 }
 
 impl PianoRoll {
@@ -125,19 +144,30 @@ impl PianoRoll {
     /// the note under the mouse.
     pub(super) fn paint_bends(&self, painter: &Painter, v: &View, notes: &[Note], color: Color32, hover: Option<Pos2>) {
         let hot = hover.and_then(|p| hit(v, notes, p));
+        // Quiet at rest (they're notes' details, not notes); full under the mouse.
+        let rest = color.gamma_multiply(0.45);
         for i in 0..notes.len() {
             let Some(s) = shape(v, notes, i) else { continue };
             let lit = matches!(hot, Some(Part::Curve(j) | Part::Start(j) | Part::End(j) | Part::Ring(j)) if j == i);
-            painter.add(egui::Shape::line(s.way.clone(), stroke(if lit { 3.0 } else { 2.0 }, color)));
-            waveform::paint_handle(painter, s.start, color, hot == Some(Part::Start(i)), waveform::SMALL);
-            waveform::paint_handle(painter, s.end, color, hot == Some(Part::End(i)), waveform::SMALL);
+            let c = if lit { color } else { rest };
+            painter.add(egui::Shape::line(s.way.clone(), stroke(if lit { 2.5 } else { 1.5 }, c)));
+            waveform::paint_handle(painter, s.start, c, hot == Some(Part::Start(i)), waveform::SMALL);
+            waveform::paint_handle(painter, s.end, c, hot == Some(Part::End(i)), waveform::SMALL);
             if let Some(r) = s.ring {
-                waveform::paint_tension(painter, r, color, hot == Some(Part::Ring(i)), waveform::SMALL);
+                waveform::paint_tension(painter, r, c, hot == Some(Part::Ring(i)), waveform::SMALL);
             }
-            // The pitch it arrives at, after the held line, like a note's name.
+            // Pitches off the note's row, beside their dots, like notes' names.
             if v.row_h >= 10.0 {
-                let at = pos2(s.way.last().map_or(s.end.x, |p| p.x) + 7.0, s.end.y);
-                painter.text(at, Align2::LEFT_CENTER, theory::note_name(s.key), FontId::proportional(9.0), color);
+                let font = FontId::proportional(9.0);
+                let n = &notes[i];
+                if s.key != n.key {
+                    let at = pos2(s.way.last().map_or(s.end.x, |p| p.x) + 7.0, s.end.y);
+                    painter.text(at, Align2::LEFT_CENTER, theory::note_name(s.key), font.clone(), c);
+                }
+                if s.begin != n.key {
+                    let at = pos2(s.start.x - 7.0, s.start.y);
+                    painter.text(at, Align2::RIGHT_CENTER, theory::note_name(s.begin), font, c);
+                }
             }
         }
         // The dot to pull a bend from, on the note under the mouse.
@@ -146,8 +176,9 @@ impl PianoRoll {
                 notes[i].bend.is_none() && v.note_rect(&notes[i]).expand2(egui::vec2(GRIP_OUT + GRAB, 0.0)).contains(p)
             });
             if let Some(i) = over {
-                let g = grip(v, &notes[i]);
-                waveform::paint_handle(painter, g, color, g.distance(p) <= GRAB, waveform::SMALL);
+                for g in grips(v, &notes[i]) {
+                    waveform::paint_handle(painter, g, color, g.distance(p) <= GRAB, waveform::SMALL);
+                }
             }
         }
     }
@@ -159,20 +190,24 @@ impl PianoRoll {
         let Some(n) = notes.get_mut(i) else { return };
         let semitones = (v.key(pos.y) - n.key as i32).clamp(-127, 127) as i8;
         let tension = self.last_tension;
-        let b = n.bend.get_or_insert(NoteBend { semitones: 0, start: 0, arrive: None, tension });
+        let b = n.bend.get_or_insert(NoteBend { begin: 0, semitones: 0, start: 0, arrive: None, tension });
         b.semitones = semitones;
         let at = timeline::snap(v.tick(pos.x), snap).max(n.start as f32) as u32 - n.start;
         b.arrive = (at < n.len).then_some(at.max(b.start.min(n.len)));
     }
 
-    /// Dragging the start dot: when the glide starts (snapped unless `free`).
-    pub(super) fn drag_bend_start(&self, v: &View, notes: &mut [Note], i: usize, x: f32, free: bool) {
-        let Some(n) = notes.get_mut(i) else { return };
+    /// Dragging the start dot (or a note's left "pull me" dot): which pitch
+    /// the note starts at (the row under the mouse), and when the glide
+    /// starts (snapped unless `free`; at or before the note's start: with it).
+    pub(super) fn drag_bend_start(&self, v: &View, notes: &mut [Note], i: usize, pos: Pos2, free: bool) {
         let snap = if free { 1 } else { self.snap };
-        let at = timeline::snap(v.tick(x), snap).clamp(n.start as f32, (n.start + n.len) as f32) as u32;
-        if let Some(b) = &mut n.bend {
-            b.start = (at - n.start).min(b.arrive.unwrap_or(n.len));
-        }
+        let Some(n) = notes.get_mut(i) else { return };
+        let begin = (v.key(pos.y) - n.key as i32).clamp(-127, 127) as i8;
+        let tension = self.last_tension;
+        let b = n.bend.get_or_insert(NoteBend { begin: 0, semitones: 0, start: 0, arrive: None, tension });
+        b.begin = begin;
+        let at = timeline::snap(v.tick(pos.x), snap).clamp(n.start as f32, (n.start + n.len) as f32) as u32;
+        b.start = (at - n.start).min(b.arrive.unwrap_or(n.len));
     }
 
     /// Dragging the ring (grabbed at `anchor_y` with tension `orig`).

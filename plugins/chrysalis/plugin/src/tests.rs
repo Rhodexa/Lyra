@@ -376,6 +376,12 @@ fn the_tuning_expression_bends_the_note_without_restarting() {
         assert_eq!(c.active_voices(), 0);
         render(&mut c, &[on(60)], 0.05);
         assert_eq!(c.voice_semi(0), 60.0);
+        render(&mut c, &[off(60)], 2.0);
+        // Born off its key (a scoop): a tuning at the note-on's sample is
+        // where it starts, at once, not a slide from the key.
+        let start = TimedEvent { offset: 0, event: Event::NoteOn { key: 60, velocity: 0.9, id: 8 } };
+        render(&mut c, &[start, tune(8, -2.0)], 0.0005);
+        assert_eq!(c.voice_semi(0), 58.0);
     }
 }
 

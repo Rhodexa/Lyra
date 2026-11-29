@@ -656,10 +656,10 @@ impl PianoRoll {
             if matches!(self.drag, Drag::Loop { moved: false, .. }) {
                 self.looped = None; // Shift+click: no loop
             }
-            if let Drag::BendTo { note, .. } = self.drag {
-                // Let go on the note's own row: no bend.
+            if let Drag::BendTo { note, .. } | Drag::BendStart { note, .. } = self.drag {
+                // Both ends let go on the note's own row: no bend.
                 if let Some(n) = p.patterns[pat].notes_mut(ch_id).get_mut(note) {
-                    if n.bend.is_some_and(|b| b.semitones == 0) {
+                    if n.bend.is_some_and(|b| b.semitones == 0 && b.begin == 0) {
                         n.bend = None;
                     }
                 }
@@ -678,7 +678,7 @@ impl PianoRoll {
             let notes = p.patterns[pat].notes(ch_id);
             if let Some(part) = bends::hit(&view, notes, pos) {
                 ui.ctx().set_cursor_icon(match part {
-                    bends::Part::Start(_) => CursorIcon::ResizeHorizontal,
+                    bends::Part::Start(_) => CursorIcon::Move,
                     bends::Part::End(_) => CursorIcon::Move,
                     bends::Part::Ring(_) => CursorIcon::ResizeVertical,
                     bends::Part::Curve(_) => CursorIcon::Default,
@@ -920,8 +920,8 @@ impl PianoRoll {
                 }
                 _ => {}
             }
-            if let Some(note) = bends::grip_hit(view, notes, pos) {
-                self.drag = Drag::BendTo { note, free };
+            if let Some((note, after)) = bends::grip_hit(view, notes, pos) {
+                self.drag = if after { Drag::BendTo { note, free } } else { Drag::BendStart { note, free } };
                 return;
             }
             if mods.command {
@@ -1104,7 +1104,7 @@ impl PianoRoll {
             }
             Drag::BendStart { note, free } => {
                 *free |= mods.alt;
-                self.drag_bend_start(view, notes, *note, pos.x, *free);
+                self.drag_bend_start(view, notes, *note, pos, *free);
             }
             Drag::BendShape { note, orig, anchor_y } => {
                 Self::drag_bend_shape(view, notes, *note, *orig, *anchor_y, pos.y);

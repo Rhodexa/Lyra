@@ -521,6 +521,9 @@ struct Voice {
     /// in the piano roll), and where it is on its way there (smoothed).
     tune: f32,
     tune_to: f32,
+    /// Started at this very sample, not rendered yet: a tuning that arrives
+    /// now is where the note is *born* (a scoop), so it isn't smoothed.
+    unborn: bool,
     osc: [OscState; 2],
     sub_ph: f32,
     sub_inc: f32,
@@ -580,6 +583,7 @@ impl Voice {
             id: lyra_plugin::NO_ID,
             tune: 0.0,
             tune_to: 0.0,
+            unborn: false,
             osc: [OscState::default(); 2],
             sub_ph: 0.0,
             sub_inc: 0.0,
@@ -668,6 +672,7 @@ impl Voice {
         // Pitch: the glide knob's glide, plus the note's tuning expression
         // (the host sends a value every block; following it over ~3 ms
         // turns the steps into a line).
+        self.unborn = false;
         if self.tune != self.tune_to {
             let k = 1.0 - (-(CR as f32) / (0.003 * sr)).exp();
             self.tune += (self.tune_to - self.tune) * k;
@@ -1242,6 +1247,7 @@ impl Chrysalis {
         }
         v.active = true;
         v.ctrl(q, tables, self.lfo, self.sr, fresh);
+        v.unborn = true;
     }
 
     fn note_on(&mut self, key: u8, velocity: f32, id: NoteId) {
@@ -1318,6 +1324,9 @@ impl Chrysalis {
                 let voice = self.voices.iter_mut().enumerate().find(|(i, v)| v.active && (v.id == id || mono && *i == 0));
                 if let Some((_, v)) = voice {
                     v.tune_to = value.clamp(-120.0, 120.0);
+                    if v.unborn {
+                        v.tune = v.tune_to;
+                    }
                 }
             }
             Event::NoteExpression { .. } => {} // tuning only, so far

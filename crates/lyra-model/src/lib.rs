@@ -49,13 +49,19 @@ pub struct Note {
     pub bend: Option<NoteBend>,
 }
 
-/// A note that glides: an articulation of the note itself. It starts at its
-/// own pitch; `start` ticks into the note it glides `semitones` away,
-/// arriving `arrive` ticks into the note (None: as the note ends, even after
-/// it's resized), and holds that pitch to its end. It knows nothing of other
-/// notes. Synths that can't glide play the note flat.
+/// A note that glides: an articulation of the note itself. The note's own
+/// key is the pitch it *means* (what MIDI export writes); the bend is offsets
+/// from it, as CLAP's tuning expression is. It sounds `begin` semitones away
+/// at first (0: on its key; e.g. -2: a scoop up from below), and from `start`
+/// ticks into the note it glides to `semitones` away, arriving `arrive` ticks
+/// into the note (None: as the note ends, even after it's resized), and holds
+/// there to its end. It knows nothing of other notes. Synths that can't
+/// glide play the note flat.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NoteBend {
+    /// Where it starts: semitones away from the note's own pitch.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub begin: i8,
     /// Where it arrives: semitones away from the note's own pitch.
     pub semitones: i8,
     /// When the glide starts and arrives, in ticks from the note's start.
@@ -69,13 +75,13 @@ pub struct NoteBend {
 
 impl Note {
     /// The glide's start and length in ticks from the pattern start, and the
-    /// key it arrives at (None: no bend).
-    pub fn glide(&self) -> Option<(u32, u32, u8)> {
+    /// keys it starts at and arrives at (None: no bend).
+    pub fn glide(&self) -> Option<(u32, u32, u8, u8)> {
         let b = self.bend?;
         let arrive = b.arrive.unwrap_or(self.len).min(self.len);
         let start = b.start.min(arrive);
-        let key = (self.key as i32 + b.semitones as i32).clamp(0, 127) as u8;
-        Some((self.start + start, arrive - start, key))
+        let key = |d: i8| (self.key as i32 + d as i32).clamp(0, 127) as u8;
+        Some((self.start + start, arrive - start, key(b.begin), key(b.semitones)))
     }
 }
 

@@ -59,7 +59,12 @@ distances and in sound**, never in chord names or scale degrees.
 3. **Glides: a note's own bend** (2026-11-27). Hover a note: a dot past its
    right end; **pull it up or down**: the note arrives at that pitch by its
    end ("go to there by the end"); drag that dot sideways and it arrives
-   earlier, then holds the new pitch to its end. Drawn as the pitch's path,
+   earlier, then holds the new pitch to its end. The **left** dot works the
+   same for where the note *starts* (a scoop into it from below or above):
+   the note's own key stays the pitch it means (what MIDI export writes),
+   and the bend is offsets from it, as CLAP's tuning expression is (a note
+   born off its key gets that tuning with its note-on). Curves are quiet
+   until hovered. Drawn as the pitch's path,
    with the arrival pitch written at the end; the start dot sets when the glide
    begins, the ring bends it (the automation curve, double-click =
    straight), right-click removes it. Only **Chrysalis** glides so far

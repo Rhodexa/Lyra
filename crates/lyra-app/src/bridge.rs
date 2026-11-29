@@ -240,7 +240,7 @@ impl Bridge {
 /// A bent note's bend for the engine (`at`: where the note starts in the
 /// sequence; `cut`: how much of the note plays, if a clip's end cuts it).
 fn bend_of(n: &Note, at: u32, cut: u32, channel: u16) -> Option<SeqBend> {
-    let (start, len, key) = n.glide()?;
+    let (start, len, begin, key) = n.glide()?;
     let from = start - n.start;
     (from < cut).then(|| SeqBend {
         start: at + from,
@@ -248,9 +248,15 @@ fn bend_of(n: &Note, at: u32, cut: u32, channel: u16) -> Option<SeqBend> {
         channel,
         note_start: at,
         note_key: n.key,
+        begin: begin as f32 - n.key as f32,
         semitones: key as f32 - n.key as f32,
         tension: n.bend.map_or(0.0, |b| b.tension),
     })
+}
+
+/// A note's tuning as it starts (a bend that begins off its key).
+fn tuning_of(n: &Note) -> f32 {
+    n.bend.map_or(0.0, |b| b.begin as f32)
 }
 
 /// Flatten a pattern into the engine's sorted note list.
@@ -258,7 +264,8 @@ fn compile(p: &Project, pat: &Pattern) -> Sequence {
     let (mut notes, mut bends) = (Vec::new(), Vec::new());
     for (index, ch) in p.channels.iter().enumerate() {
         for n in pat.notes(ch.id) {
-            notes.push(SeqNote { start: n.start, len: n.len, channel: index as u16, key: n.key, velocity: n.velocity });
+            let (start, len, key, velocity, tuning) = (n.start, n.len, n.key, n.velocity, tuning_of(n));
+            notes.push(SeqNote { start, len, channel: index as u16, key, velocity, tuning });
             bends.extend(bend_of(n, n.start, n.len, index as u16));
         }
     }
@@ -279,7 +286,8 @@ pub fn compile_song(p: &Project) -> Sequence {
         for (index, ch) in p.channels.iter().enumerate() {
             for (at, len, n) in clip.pattern_notes(pat, ch.id) {
                 let start = clip.start + at;
-                notes.push(SeqNote { start, len, channel: index as u16, key: n.key, velocity: n.velocity });
+                let (key, velocity, tuning) = (n.key, n.velocity, tuning_of(n));
+                notes.push(SeqNote { start, len, channel: index as u16, key, velocity, tuning });
                 bends.extend(bend_of(n, start, len, index as u16));
             }
         }
@@ -420,7 +428,7 @@ mod bend_tests {
 
     #[test]
     fn a_bent_note_glides_inside_itself_and_a_clip_cuts_it() {
-        let bend = NoteBend { semitones: 7, start: 48, arrive: None, tension: 0.5 };
+        let bend = NoteBend { begin: 0, semitones: 7, start: 48, arrive: None, tension: 0.5 };
         let n = Note { start: 96, len: 96, key: 60, velocity: 0.8, bend: Some(bend) };
         let g = bend_of(&n, 96, 96, 2).unwrap();
         assert_eq!((g.start, g.len, g.semitones, g.note_start, g.note_key, g.channel), (144, 48, 7.0, 96, 60, 2));
@@ -433,5 +441,11 @@ mod bend_tests {
         let early = Note { bend: Some(NoteBend { arrive: Some(60), ..bend }), ..n };
         let g = bend_of(&early, 96, 96, 0).unwrap();
         assert_eq!((g.start, g.len), (144, 12));
+        // A scoop into the note: it's born 2 below and glides home; the
+        // note itself (and MIDI export) stays on its key.
+        let scoop = Note { bend: Some(NoteBend { begin: -2, semitones: 0, ..bend }), ..n };
+        let g = bend_of(&scoop, 96, 96, 0).unwrap();
+        assert_eq!((g.begin, g.semitones), (-2.0, 0.0));
+        assert_eq!(tuning_of(&scoop), -2.0);
     }
 }
