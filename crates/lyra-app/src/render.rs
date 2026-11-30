@@ -139,7 +139,7 @@ fn prepare(
 /// says where the time goes. For finding what makes underruns.
 pub fn profile_cli(args: &[String]) -> i32 {
     let Some(input) = args.first().map(PathBuf::from) else {
-        eprintln!("usage: lyra --profile <project.lyra> [--block N] [--paced]");
+        eprintln!("usage: lyra --profile <project.lyra> [--block N] [--paced] [--trace-allocs]");
         return 2;
     };
     let block: usize = args
@@ -159,7 +159,8 @@ pub fn profile_cli(args: &[String]) -> i32 {
     let mut samples = Samples::default();
     let (mut engine, mut handle, song_frames) = prepare(&project, &mut samples, Part::Mix);
     engine.start_profile();
-    crate::count_allocations(); // single-threaded from here: every count is the engine's
+    // Single-threaded from here: every count is the engine's.
+    crate::count_allocations(args.iter().any(|a| a == "--trace-allocs"));
     let mut buf = vec![0.0f32; block * 2];
     let mut times: Vec<(f64, usize)> = Vec::with_capacity(song_frames / block + 1); // (µs, first frame)
                                                                                     // --paced: one block per block's worth of real time, like a sound card,
@@ -236,7 +237,7 @@ pub fn profile_cli(args: &[String]) -> i32 {
     }
     rows.push(("preview, master".into(), prof.rest));
     let all: u64 = rows.iter().map(|r| r.1.total_ns).sum();
-    rows.sort_by(|a, b| b.1.total_ns.cmp(&a.1.total_ns));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1.total_ns));
     println!(
         "  where the time goes (share · average per block · slowest single slice, as % of a block · allocations):"
     );

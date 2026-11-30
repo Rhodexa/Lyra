@@ -44,12 +44,38 @@ const _: () = assert!(lyra_model::TICKS_PER_STEP == lyra_engine::TICKS_PER_STEP)
 struct Counting;
 
 static COUNTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// `--trace-allocs`: also say where each counted allocation came from.
+static TRACING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    /// Set while a trace is being printed (printing allocates too).
+    static IN_TRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Counts one allocation and, when tracing, prints where it came from.
+fn counted() {
+    lyra_engine::ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if TRACING.load(std::sync::atomic::Ordering::Relaxed) && !IN_TRACE.with(|t| t.replace(true)) {
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        // Only our frames, from the allocation up: enough to see who asked.
+        let ours: Vec<&str> = trace
+            .lines()
+            .filter(|l| {
+                l.contains("octavia") || l.contains("lyra") || l.contains("chrysalis") || l.contains("fluttersine")
+            })
+            .filter(|l| !l.contains("main.rs") && !l.contains("Counting"))
+            .take(8)
+            .collect();
+        eprintln!("allocation on the audio thread:\n{}\n", ours.join("\n"));
+        IN_TRACE.with(|t| t.set(false));
+    }
+}
 
 // SAFETY: every call goes straight to the system allocator; we only count.
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
-            lyra_engine::ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            counted();
         }
         unsafe { std::alloc::System.alloc(layout) }
     }
@@ -58,7 +84,7 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
-            lyra_engine::ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            counted();
         }
         unsafe { std::alloc::System.realloc(ptr, layout, new_size) }
     }
@@ -67,8 +93,9 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Start counting allocations (the profile only).
-pub fn count_allocations() {
+/// Start counting allocations (the profile only); `trace`: and print where each came from.
+pub fn count_allocations(trace: bool) {
+    TRACING.store(trace, std::sync::atomic::Ordering::Relaxed);
     COUNTING.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 

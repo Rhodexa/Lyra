@@ -13,7 +13,7 @@ assume you were there last time.
 | [JOURNAL.md](JOURNAL.md) | my friction and wishes from real use; planned ones land in the [roadmap](../docs/ROADMAP.md) |
 | [DONE.md](DONE.md) | every journal item that got finished, with the commit that did it |
 | [NOTES.md](NOTES.md) | known limits and leftovers noticed while building |
-| [scripts/](scripts/) | small tools for the code sessions (e.g. `fill-missing-field.py`: add a new field to every hand-built struct literal) |
+| [scripts/](scripts/) | small tools for the code sessions (e.g. `fill-missing-field.py`: add a new field to every hand-built struct literal; `profile.sh`: where the audio thread's time goes, by function and line, with perf) |
 | [design/](design/README.md) | the UI design drop-box: mockups, the HTML widget catalogs that are the visual spec, notes from the UI port |
 
 For how Lyra itself is put together, read [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
