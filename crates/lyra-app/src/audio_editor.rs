@@ -24,9 +24,10 @@ use crate::app::{Listening, UiState};
 use crate::flex::{self, Grow, Px};
 use crate::keys::Action;
 use crate::recorder::Recorder;
-use crate::samples::{Peaks, Samples};
+use crate::samples::Samples;
 use crate::theme::{self, cr, stroke};
-use crate::timeline::{self, Wheel};
+use crate::timeline;
+use crate::wave_view::{Sound, View, WaveView};
 use crate::waveform::{self, End};
 use crate::widgets;
 use crate::widgets::Hint;
@@ -58,7 +59,9 @@ const TRIM_GRAB: f32 = 5.0;
 /// Fades narrower than this show no curve ring.
 const CURVE_MIN_W: f32 = 28.0;
 
+#[derive(Default)]
 enum Drag {
+    #[default]
     None,
     /// A trim line: `end` = the right one.
     Trim {
@@ -93,49 +96,26 @@ enum Drag {
         anchor_x: f32,
     },
     Seek,
-    Hand {
-        last: Pos2,
-    },
 }
 
+#[derive(Default)]
 pub struct AudioEditor {
-    /// Seconds into the file at the left edge, and points per second.
-    scroll: f64,
-    pps: f64,
-    /// Waveform height (Alt+wheel).
-    vzoom: f32,
-    /// The audio the view was last fitted to.
-    framed: Option<AudioId>,
     drag: Drag,
     clicks: timeline::Clicks,
-    /// The tape's view (seconds at the left edge, points per second).
-    tape_scroll: f64,
-    tape_pps: f64,
-    /// Which tab shows: the clip (Editor) or the scratch tape (Recorder).
+    /// The waveform views, one per tab (each keeps its own zoom).
+    clip_view: WaveView,
+    tape_view: WaveView,
+    /// Which tab shows: the clip, or the scratch tape (Recorder).
     pub tab: AudioTab,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum AudioTab {
+    /// The clip: its window onto the sound, fades, gain, trims (nothing
+    /// touches the file).
     #[default]
-    Editor,
+    Clip,
     Recorder,
-}
-
-impl Default for AudioEditor {
-    fn default() -> Self {
-        Self {
-            scroll: 0.0,
-            pps: 100.0,
-            vzoom: 1.0,
-            framed: None,
-            drag: Drag::None,
-            clicks: timeline::Clicks::default(),
-            tab: AudioTab::Editor,
-            tape_scroll: 0.0,
-            tape_pps: 0.0,
-        }
-    }
 }
 
 /// Which audio clip the editor shows: the current one, or the first.
@@ -172,23 +152,6 @@ struct PlateEdit {
     checkpoint: bool,
     /// (which knob, new value).
     change: Option<(usize, f32)>,
-}
-
-/// Screen ↔ file time for one frame.
-#[derive(Clone, Copy)]
-struct View {
-    wave: Rect,
-    scroll: f64,
-    pps: f64,
-}
-
-impl View {
-    fn x(&self, secs: f64) -> f32 {
-        self.wave.left() + ((secs - self.scroll) * self.pps) as f32
-    }
-    fn secs(&self, x: f32) -> f64 {
-        self.scroll + (x - self.wave.left()) as f64 / self.pps
-    }
 }
 
 /// This clip on screen: its window (in file seconds and as a frame) and
@@ -343,9 +306,9 @@ impl AudioEditor {
         let [left, canvas] = flex::row(frame.inner, [Px(PLATE_W + gap::GAP + SOURCE_W), Grow(1.0)], gap::GAP);
         let [tabs_r, rest] = flex::col(left, [Px(m.control_h + gap::GAP), Grow(1.0)], 0.0);
         let [bar_r, plates] = flex::col(rest, [Px(m.control_h + 12.0), Grow(1.0)], gap::GAP);
-        let tabs = ["Editor", "Recorder"];
+        let tabs = ["Clip", "Recorder"];
         if let Some(t) = widgets::tab_row(ui, tabs_r, &tabs, self.tab as usize, ui.id().with("audio-tabs")) {
-            self.tab = if t == 0 { AudioTab::Editor } else { AudioTab::Recorder };
+            self.tab = if t == 0 { AudioTab::Clip } else { AudioTab::Recorder };
         }
         // The transport row: ▶ ■ for what this tab shows, then the tab's own keys.
         ui.painter().rect_filled(bar_r, cr(0), theme::PANEL);
@@ -354,7 +317,7 @@ impl AudioEditor {
         let stop_r = play_r.translate(vec2(b + 4.0, 0.0));
         let what = match self.tab {
             AudioTab::Recorder => Some(Listening::Tape),
-            AudioTab::Editor => current(p, st).map(|i| Listening::Clip(p.audio[i].id)),
+            AudioTab::Clip => current(p, st).map(|i| Listening::Clip(p.audio[i].id)),
         };
         let heard = st.listening.filter(|(w, _)| Some(*w) == what).map(|(_, at)| at);
         let lit = heard.is_some().then_some(theme::L_MINT);
@@ -365,8 +328,12 @@ impl AudioEditor {
             out.push(if recorder { Action::ListenTape } else { Action::ListenClip });
         }
         let stop = widgets::Legend::Icon(widgets::Icon::Stop);
-        if widgets::button_at(ui, stop_r, ui.id().with("stop"), stop, None, "Stop").clicked() {
+        let hint = if recorder { "Stop: playing and recording" } else { "Stop" };
+        if widgets::button_at(ui, stop_r, ui.id().with("stop"), stop, None, hint).clicked() {
             out.push(Action::StopListening);
+            if recorder {
+                rec.shared.lock().unwrap_or_else(|e| e.into_inner()).pause(); // a take in progress stops too
+            }
         }
         let rest = Rect::from_min_max(pos2(stop_r.right() + 10.0, bar_r.top()), bar_r.max);
         if recorder {
@@ -379,47 +346,37 @@ impl AudioEditor {
         self.show_clip(ui, plates, canvas, p, h, st, samples, playhead, heard, out);
     }
 
-    /// The tape in the waveform view: the same ruler and zoom as a clip.
+    /// The tape in the waveform view: the same view as a clip's, growing
+    /// from the left (at least ten seconds across), followed while it records.
     fn show_tape(&mut self, ui: &mut Ui, canvas: Rect, rec: &Recorder, heard: Option<f64>) {
-        let m = theme::m();
-        let ruler = Rect::from_min_max(canvas.min, pos2(canvas.right(), canvas.top() + m.ruler_h));
-        let wave = Rect::from_min_max(pos2(canvas.left(), ruler.bottom()), canvas.max);
-        let secs = crate::recorder::tape_seconds(rec);
-        // At least ten seconds across; while it grows past the right edge, follow it.
-        let fit = wave.width() as f64 / (secs.max(10.0) * 1.04);
-        if self.tape_pps <= 0.0 {
-            self.tape_pps = fit;
+        let tape = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
+        let t = &tape.tape;
+        let recording = tape.state != crate::recorder::State::Stopped;
+        let sound = Sound {
+            key: u64::MAX,
+            seconds: t.seconds(),
+            sample_rate: t.rate.max(1) as f32,
+            min_span: 10.0,
+            follow: recording,
+        };
+        let shown = self.tape_view.begin(ui, canvas, &sound);
+        let painter = ui.painter_at(canvas);
+        if t.frames() == 0 {
+            painter.text(
+                shown.wave.center(),
+                Align2::CENTER_CENTER,
+                "A scratch tape: record, listen, then send it to the arranger or append it to a clip.",
+                FontId::proportional(theme::m().text_small + 1.0),
+                theme::TEXT_DIM,
+            );
+        } else {
+            let end = shown.view.x(t.seconds());
+            self.tape_view.paint_wave(&painter, &shown, t, t.rate as f32, theme::MINT, |x| (x < end).then_some(1.0));
         }
-        let input = timeline::Input::read(ui, canvas);
-        if input.hovering {
-            match timeline::wheel(&input, ruler) {
-                Wheel::ZoomTime { factor, at } => {
-                    let anchor = self.tape_scroll + (at - wave.left()) as f64 / self.tape_pps;
-                    self.tape_pps = (self.tape_pps * factor as f64).clamp(fit * 0.25, 48_000.0);
-                    self.tape_scroll = anchor - (at - wave.left()) as f64 / self.tape_pps;
-                }
-                Wheel::Scroll { x, .. } => self.tape_scroll += x as f64 / self.tape_pps,
-                _ => {}
-            }
-        }
-        let visible = wave.width() as f64 / self.tape_pps;
-        if secs > self.tape_scroll + visible && secs - visible < self.tape_scroll + visible {
-            self.tape_scroll = secs - visible * 0.9; // recording past the edge: keep up
-        }
-        self.tape_scroll = self.tape_scroll.clamp(0.0, (secs - visible * 0.5).max(0.0));
-        let v = View { wave, scroll: self.tape_scroll, pps: self.tape_pps };
-        theme::well(ui.painter(), wave);
-        paint_seconds(ui.painter(), &v, ruler, secs);
-        crate::recorder::paint_tape(ui, wave.shrink2(vec2(0.0, 4.0)), rec, |t| v.x(t), |x| v.secs(x));
-        if let Some(at) = heard {
-            let x = v.x(at);
-            if wave.x_range().contains(x) {
-                timeline::paint_playhead(ui.painter(), x, ruler, wave.y_range(), true);
-            }
-        }
+        self.tape_view.finish(ui, &shown, t.seconds(), heard);
     }
 
-    /// The Editor tab: the clip's plates (this clip, every copy) in `plates`,
+    /// The Clip tab: the clip's plates (this clip, every copy) in `plates`,
     /// its file in `canvas`.
     #[allow(clippy::too_many_arguments)]
     fn show_clip(
@@ -491,13 +448,11 @@ impl AudioEditor {
             p.audio[ai].volume = v;
         }
 
-        // ── The waveform ──
-        let ruler = Rect::from_min_max(canvas.min, pos2(canvas.right(), canvas.top() + m.ruler_h));
-        let wave = Rect::from_min_max(pos2(canvas.left(), ruler.bottom()), canvas.max);
+        // ── The waveform: the shared view; this tab adds the clip's things ──
         let Some(peaks) = samples.peaks(&p.audio[ai].sample) else {
             ui.painter().rect_filled(canvas, cr(0), theme::PANEL);
             ui.painter().text(
-                wave.center(),
+                canvas.center(),
                 Align2::CENTER_CENTER,
                 format!("Can't read {}", crate::samples::path_for(&p.audio[ai].sample).display()),
                 FontId::proportional(m.text),
@@ -507,44 +462,22 @@ impl AudioEditor {
         };
         let file_secs = peaks.frames() as f64 / peaks.sample_rate() as f64;
         let spt = p.seconds_per_tick();
-        if self.framed != Some(id) {
-            // First look at this audio: the whole file, with a little room after it.
-            self.pps = wave.width() as f64 / (file_secs * 1.04).max(0.01);
-            self.scroll = 0.0;
-            self.framed = Some(id);
-        }
-        let min_pps = wave.width() as f64 / (file_secs * 4.0).max(0.01);
-        let max_pps = peaks.sample_rate() as f64 * 4.0; // four points per sample
-
-        let input = timeline::Input::read(ui, canvas);
-        let timeline::Input { pos, pressed: pressed_p, pressed_middle: pressed_m, down, hovering, mods, .. } = input;
-        let double = self.clicks.double(&input);
-
-        // ── Wheel ── (the shared scheme; Alt, the "rows" zoom, is the waveform's height)
-        if hovering {
-            match timeline::wheel(&input, ruler) {
-                Wheel::ZoomTime { factor, at } => {
-                    let v = View { wave, scroll: self.scroll, pps: self.pps };
-                    let anchor = v.secs(at);
-                    self.pps = (self.pps * factor as f64).clamp(min_pps, max_pps);
-                    self.scroll = anchor - (at - wave.left()) as f64 / self.pps;
-                }
-                Wheel::ZoomRows { factor, .. } => self.vzoom = (self.vzoom * factor).clamp(0.25, 16.0),
-                Wheel::Scroll { x, .. } => self.scroll += x as f64 / self.pps,
-                Wheel::None => {}
-            }
-        }
-        let visible = wave.width() as f64 / self.pps;
-        self.scroll = self.scroll.clamp(-visible * 0.5, (file_secs - visible * 0.5).max(0.0));
-        let v = View { wave, scroll: self.scroll, pps: self.pps };
+        let sound = Sound {
+            key: id as u64,
+            seconds: file_secs,
+            sample_rate: peaks.sample_rate(),
+            min_span: 0.0,
+            follow: false,
+        };
+        let shown = self.clip_view.begin(ui, canvas, &sound);
+        let (v, ruler, wave) = (shown.view, shown.ruler, shown.wave);
+        let timeline::Input { pos, pressed: pressed_p, down, hovering, mods, .. } = shown.input;
+        let double = self.clicks.double(&shown.input);
+        let pps = v.pps;
         let frame = clip.map(|ci| Frame::new(&v, p, ci, &p.audio[ai]));
 
-        // ── Mouse ──
-        if hovering && pressed_m {
-            if let Some(pos) = pos {
-                self.drag = Drag::Hand { last: pos };
-            }
-        } else if hovering && pressed_p {
+        // ── Mouse ── (the view pans with the middle button itself)
+        if hovering && pressed_p && !shown.panning {
             if let Some(pos) = pos {
                 let a = &p.audio[ai];
                 if ruler.contains(pos) {
@@ -582,7 +515,7 @@ impl AudioEditor {
                 match &mut self.drag {
                     Drag::Trim { end, orig, anchor_x } => {
                         let a = &mut p.audio[ai];
-                        let t = *orig + (pos.x - *anchor_x) as f64 / self.pps;
+                        let t = *orig + (pos.x - *anchor_x) as f64 / pps;
                         // At least 10 ms of sound; never outside the file.
                         if *end {
                             a.end = t.clamp(a.start + 0.01, file_secs);
@@ -592,7 +525,7 @@ impl AudioEditor {
                     }
                     Drag::Fade { clip, end, orig, anchor_x } => {
                         let span = frame.as_ref().map_or(0.0, |f| f.to - f.from);
-                        let dx = (pos.x - *anchor_x) as f64 / self.pps;
+                        let dx = (pos.x - *anchor_x) as f64 / pps;
                         // A fade on the left grows rightwards, on the right leftwards.
                         let left_side = frame.as_ref().is_none_or(|f| f.span(*end).2 == End::In);
                         let d = if left_side { dx } else { -dx };
@@ -622,7 +555,7 @@ impl AudioEditor {
                         // plays another part of the audio (within the trim).
                         let c_len = p.clips[*clip].len as i64;
                         let max = ((p.audio[ai].length() / spt).floor() as i64 - c_len).max(0);
-                        let d = ((pos.x - *anchor_x) as f64 / self.pps / spt).round() as i64;
+                        let d = ((pos.x - *anchor_x) as f64 / pps / spt).round() as i64;
                         p.clips[*clip].offset = (*orig as i64 + d).clamp(0, max) as u32;
                     }
                     Drag::Seek => {
@@ -630,10 +563,6 @@ impl AudioEditor {
                             out.push(Action::SongMode(true));
                             out.push(Action::Seek(tick));
                         }
-                    }
-                    Drag::Hand { last } => {
-                        self.scroll -= (pos.x - last.x) as f64 / self.pps;
-                        *last = pos;
                     }
                     Drag::None => {}
                 }
@@ -658,7 +587,7 @@ impl AudioEditor {
             (Some(Hover::Window), _) => ui.ctx().set_cursor_icon(CursorIcon::Grab),
             (Some(Hover::Curve(_) | Hover::Gain), _) => ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical),
             (Some(_), _) => ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal),
-            (None, Drag::Hand { .. }) => ui.ctx().set_cursor_icon(CursorIcon::Grabbing),
+            (None, _) if shown.panning => ui.ctx().set_cursor_icon(CursorIcon::Grabbing),
             _ => {}
         }
 
@@ -666,34 +595,26 @@ impl AudioEditor {
         let painter = ui.painter_at(canvas);
         let a = &p.audio[ai];
         let light = theme::channel_light(a.color);
-        painter.rect_filled(wave, cr(0), theme::ROLL_BLACK_ROW);
         let (t0, t1) = (v.x(a.start), v.x(a.end));
         let trim = Rect::from_min_max(pos2(t0, wave.top()), pos2(t1, wave.bottom())).intersect(wave);
         painter.rect_filled(trim, cr(0), theme::mix(theme::PANEL, light.low, 0.24));
-        painter.hline(wave.x_range(), wave.center().y, stroke(1.0, Color32::from_black_alpha(80)));
-        let sr = peaks.sample_rate() as f64;
+        painter.hline(trim.x_range(), wave.center().y, stroke(1.0, Color32::from_black_alpha(80)));
+        let sr = peaks.sample_rate();
         let source_gain = a.volume;
-        let column = |x: f32| (v.secs(x) * sr, v.secs(x + 1.0) * sr);
         // The whole file dim; the trimmed part brighter; this clip's window
         // brightest, shaped by its own gain and fades.
-        paint_wave(&painter, wave, &peaks, theme::TEXT_DIM.gamma_multiply(0.45), self.vzoom, |x| {
-            let (f0, f1) = column(x);
-            Some((f0, f1, source_gain))
-        });
+        let view = &self.clip_view;
+        view.paint_wave(&painter, &shown, &peaks, sr, theme::TEXT_DIM.gamma_multiply(0.45), |_| Some(source_gain));
         let in_trim = painter.with_clip_rect(trim);
         let trim_ink = if frame.is_some() { light.hi.gamma_multiply(0.45) } else { light.hi };
-        paint_wave(&in_trim, wave, &peaks, trim_ink, self.vzoom, |x| {
-            let (f0, f1) = column(x);
-            Some((f0, f1, source_gain))
-        });
+        view.paint_wave(&in_trim, &shown, &peaks, sr, trim_ink, |_| Some(source_gain));
         if let Some(f) = &frame {
             let c = &p.clips[f.clip];
             let hot = hv.is_some();
             painter.rect_filled(f.rect, cr(4), light.mid.gamma_multiply(if hot { 0.12 } else { 0.07 }));
             let inside = painter.with_clip_rect(f.rect.intersect(trim));
             let gain = source_gain * lyra_plugin::db_to_gain(c.gain);
-            paint_wave(&inside, wave, &peaks, light.hi, self.vzoom, |x| {
-                let (f0, f1) = column(x);
+            view.paint_wave(&inside, &shown, &peaks, sr, light.hi, |x| {
                 let mut g = gain;
                 for (end, fade) in [(End::In, c.fade_in), (End::Out, c.fade_out)] {
                     let (s0, s1, shape) = f.span(end);
@@ -701,7 +622,7 @@ impl AudioEditor {
                         g *= waveform::fade_gain(shape, x, s0, s1, fade.tension);
                     }
                 }
-                Some((f0, f1, g))
+                Some(g)
             });
             painter.rect_stroke(
                 f.rect,
@@ -749,16 +670,11 @@ impl AudioEditor {
                 stroke(if hot { 2.0 } else { 1.5 }, if hot { theme::TEXT } else { theme::TEXT.gamma_multiply(0.7) }),
             );
         }
-        paint_seconds(&painter, &v, ruler, file_secs);
-        // Where the song is in this audio, while a copy of it plays.
-        // …or where it is while you listen to it on its own.
-        if let Some(t) = heard.or_else(|| playhead.and_then(|ph| file_position(p, id, ph, spt))) {
-            let x = v.x(t);
-            if wave.x_range().contains(x) {
-                timeline::paint_playhead(&painter, x, ruler, wave.y_range(), true);
-            }
-        }
-        if hovering || !matches!(self.drag, Drag::None) {
+        // Where it is while you listen to it on its own, or where the song is
+        // in this audio while a copy of it plays.
+        let at = heard.or_else(|| playhead.and_then(|ph| file_position(p, id, ph, spt)));
+        self.clip_view.finish(ui, &shown, file_secs, at);
+        if !matches!(self.drag, Drag::None) {
             ui.ctx().request_repaint();
         }
     }
@@ -815,64 +731,6 @@ fn knob_plate(
         );
     }
     edit
-}
-
-fn paint_wave(
-    painter: &egui::Painter,
-    wave: Rect,
-    peaks: &Peaks,
-    color: Color32,
-    zoom: f32,
-    at: impl FnMut(f32) -> Option<(f64, f64, f32)>,
-) {
-    waveform::paint(painter, wave.shrink2(vec2(0.0, 4.0)), peaks, color, zoom, at);
-}
-
-/// A ruler in seconds (minutes past a minute).
-fn paint_seconds(painter: &egui::Painter, v: &View, ruler: Rect, file_secs: f64) {
-    let m = theme::m();
-    painter.rect_filled(ruler, cr(0), theme::TOOLBAR);
-    painter.hline(ruler.x_range(), ruler.bottom() - 0.5, stroke(1.0, theme::LINE));
-    let steps = [0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0];
-    let step = steps.into_iter().find(|s| s * v.pps >= 64.0).unwrap_or(600.0);
-    let first = (v.secs(ruler.left()) / step).floor().max(0.0) as i64;
-    let last = (v.secs(ruler.right()) / step).ceil() as i64;
-    for k in first..=last {
-        let t = k as f64 * step;
-        let x = v.x(t);
-        painter.vline(x, ruler.y_range(), stroke(1.0, theme::LINE));
-        let decimals = if step >= 1.0 {
-            0
-        } else if step >= 0.1 {
-            1
-        } else if step >= 0.01 {
-            2
-        } else {
-            3
-        };
-        let label = if t >= 60.0 {
-            format!(
-                "{}:{:0w$.d$}",
-                (t / 60.0).floor(),
-                t % 60.0,
-                w = if decimals > 0 { decimals + 3 } else { 2 },
-                d = decimals
-            )
-        } else {
-            format!("{t:.decimals$} s")
-        };
-        painter.text(
-            pos2(x + 3.0, ruler.center().y),
-            Align2::LEFT_CENTER,
-            label,
-            FontId::proportional(m.text_small),
-            theme::TEXT_DIM,
-        );
-    }
-    let end = v.x(file_secs);
-    if end < ruler.right() {
-        painter.vline(end, ruler.y_range(), stroke(2.0, theme::GOLD.gamma_multiply(0.8)));
-    }
 }
 
 /// The copy of audio clip `id` the song is in now, or else the first one.

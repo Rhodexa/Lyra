@@ -92,6 +92,27 @@ impl Tape {
     }
 }
 
+impl crate::waveform::Levels for Tape {
+    /// Lowest and highest sample between frames `a` and `b`: from the summary
+    /// for wide spans, from the samples themselves when zoomed in close.
+    fn range(&self, a: f64, b: f64) -> Option<(f32, f32)> {
+        let frames = self.frames();
+        let (a, b) = (a.max(0.0), b.min(frames as f64));
+        if a >= frames as f64 || b <= 0.0 || b < a {
+            return None;
+        }
+        let (i0, i1) = (a as usize, (b.ceil() as usize).max(a as usize + 1).min(frames));
+        let fold = |it: &mut dyn Iterator<Item = (f32, f32)>| {
+            it.fold((f32::MAX, f32::MIN), |(lo, hi), (x, y)| (lo.min(x), hi.max(y)))
+        };
+        Some(if i1 - i0 >= PEAK_FRAMES * 2 {
+            fold(&mut self.peaks[i0 / PEAK_FRAMES..i1.div_ceil(PEAK_FRAMES).min(self.peaks.len())].iter().copied())
+        } else {
+            fold(&mut (i0..i1).map(|i| (self.left[i].min(self.right[i]), self.left[i].max(self.right[i]))))
+        })
+    }
+}
+
 /// What the worker and the UI share.
 pub struct Shared {
     pub tape: Tape,
@@ -635,47 +656,6 @@ pub fn plate(ui: &mut Ui, r: Rect, rec: &mut Recorder, tracks: &[String]) {
         ui.painter().hline(meter.expand2(vec2(3.0, 0.0)).x_range(), y, theme::stroke(2.0, theme::GOLD));
         resp.hint(format!("Starts above {:.0} dB: drag", lyra_plugin::gain_to_db(threshold)));
     }
-}
-
-/// The tape's waveform in `wave`, `x_of` placing a time (seconds).
-pub fn paint_tape(ui: &Ui, wave: Rect, rec: &Recorder, x_of: impl Fn(f64) -> f32, secs_at: impl Fn(f32) -> f64) {
-    let s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
-    let tape = &s.tape;
-    let p = ui.painter().with_clip_rect(wave);
-    let (mid, half) = (wave.center().y, wave.height() * 0.45);
-    if tape.frames() == 0 {
-        p.text(
-            wave.center(),
-            Align2::CENTER_CENTER,
-            "A scratch tape: record, listen, then send it to the arranger or append it to a clip.",
-            FontId::proportional(theme::m().text_small + 1.0),
-            theme::TEXT_DIM,
-        );
-        return;
-    }
-    let rate = tape.rate.max(1) as f64;
-    let end = x_of(tape.seconds()).min(wave.right());
-    p.hline(wave.left()..=end, mid, theme::stroke(1.0, theme::MINT_DEEP));
-    let mut x = wave.left().max(x_of(0.0));
-    while x < end {
-        let a = (secs_at(x) * rate) as usize / PEAK_FRAMES;
-        let b = ((secs_at(x + 1.0) * rate) as usize / PEAK_FRAMES).max(a + 1).min(tape.peaks.len());
-        if a >= tape.peaks.len() {
-            break;
-        }
-        let (lo, hi) = tape.peaks[a..b].iter().fold((0.0f32, 0.0f32), |(lo, hi), p| (lo.min(p.0), hi.max(p.1)));
-        p.vline(
-            x,
-            egui::Rangef::new(mid - hi.min(1.0) * half, mid - lo.max(-1.0) * half + 1.0),
-            theme::stroke(1.0, theme::MINT),
-        );
-        x += 1.0;
-    }
-}
-
-/// How long the tape is (seconds).
-pub fn tape_seconds(rec: &Recorder) -> f64 {
-    rec.shared.lock().map_or(0.0, |s| s.tape.seconds())
 }
 
 #[cfg(test)]

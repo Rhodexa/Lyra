@@ -18,7 +18,7 @@
 //! | `LYRA_DIALOG_ANSWER=path` | file dialogs don't open: after 1.5 s they answer `path` (empty: cancel); see `files::in_background` |
 //!
 //! Script steps, separated by `;`: `wait N` (frames), `move X Y` (points),
-//! `down` / `up` (left button), `rdown` / `rup` (right button), `click`,
+//! `down` / `up` (left button), `rdown` / `rup` (right button), `mdown` / `mup` (middle), `click`,
 //! `wheel DY`, `type TEXT` (typed text, for text fields), `key NAME` (an egui key name, e.g. `Space`, `ArrowUp`;
 //! `keydown NAME` / `keyup NAME` hold it),
 //! `mods alt|shift|ctrl|none` (held modifiers, e.g. `mods alt+shift`),
@@ -100,6 +100,8 @@ impl DevTools {
             "up" => raw.events.push(button(false, egui::PointerButton::Primary, pos)),
             "rdown" => raw.events.push(button(true, egui::PointerButton::Secondary, pos)),
             "rup" => raw.events.push(button(false, egui::PointerButton::Secondary, pos)),
+            "mdown" => raw.events.push(button(true, egui::PointerButton::Middle, pos)),
+            "mup" => raw.events.push(button(false, egui::PointerButton::Middle, pos)),
             "click" => {
                 raw.events.push(button(true, egui::PointerButton::Primary, pos));
                 raw.events.push(button(false, egui::PointerButton::Primary, pos));

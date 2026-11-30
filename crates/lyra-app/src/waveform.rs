@@ -1,10 +1,29 @@
 //! Drawing audio: waveforms and fade curves, shared by the arrangement's
 //! audio clips and the audio-clip editor.
 
-use crate::samples::Peaks;
 use crate::theme::stroke;
 use egui::{pos2, Color32, Mesh, Painter, Pos2, Rect, Shape};
 use lyra_engine::fade_curve;
+
+/// A sound as the waveform drawing sees it: the lowest and highest sample
+/// between frames `a` and `b` (fractional), or None outside it. A file's
+/// summary (`samples::Peaks`) and the recorder's tape both answer this, so
+/// one drawing serves both.
+pub trait Levels {
+    fn range(&self, a: f64, b: f64) -> Option<(f32, f32)>;
+}
+
+impl Levels for crate::samples::Peaks {
+    fn range(&self, a: f64, b: f64) -> Option<(f32, f32)> {
+        crate::samples::Peaks::range(self, a, b)
+    }
+}
+
+impl<T: Levels + ?Sized> Levels for std::sync::Arc<T> {
+    fn range(&self, a: f64, b: f64) -> Option<(f32, f32)> {
+        (**self).range(a, b)
+    }
+}
 
 /// Draw a waveform into `rect`, one column per point. `at(x)` maps the
 /// column starting at `x` to the frames it shows (from, to) and the gain to
@@ -13,7 +32,7 @@ use lyra_engine::fade_curve;
 pub fn paint(
     painter: &Painter,
     rect: Rect,
-    peaks: &Peaks,
+    peaks: &(impl Levels + ?Sized),
     color: Color32,
     zoom: f32,
     mut at: impl FnMut(f32) -> Option<(f64, f64, f32)>,

@@ -353,9 +353,18 @@ the key first.
   timelines, rulers and bars run edge to edge. An editor that wants padding
   brings its own (the step sequencer wraps itself in an 8 px frame).
 * **Tabs vs mode switch.** Folder tabs (`tab_row`) switch between tools or
-  pages that sit under them, like EDITOR / RECORDER, two tools that work
+  pages that sit under them, like CLIP / RECORDER, two tools that work
   together. The mode switch (`choice`) is for one setting with a few values
   (SONG / PAT).
+* **One waveform canvas.** Every tab of the audio-clip editor shows its sound
+  through `wave_view::WaveView`: the seconds ruler, scroll and zoom (the
+  shared wheel scheme), middle-drag panning, fitting to a new sound,
+  following a growing tape, the waveform and the playhead. A tab only adds
+  its own things on top (the Clip tab: trims, the window, fades, gain) and
+  its plate; each tab keeps its own view, so its own zoom. Anything that can
+  say "lowest and highest sample between frames a and b"
+  (`waveform::Levels`: a file's `Peaks`, the recorder's tape) can be drawn.
+  The destructive Editor, when it comes, is a third tab on the same view.
 
 ## Conventions
 

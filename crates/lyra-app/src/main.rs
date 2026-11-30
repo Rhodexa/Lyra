@@ -33,6 +33,7 @@ mod theme;
 mod timeline;
 mod transport;
 mod user_presets;
+mod wave_view;
 mod waveform;
 mod widgets;
 

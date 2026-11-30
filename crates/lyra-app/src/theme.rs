@@ -39,7 +39,6 @@ pub const TEXT_DIM: Color32 = Color32::from_rgb(0x96, 0x96, 0x96);
 
 // ── Accents (the lights' mid tones; see `Light` below) ──
 pub const MINT: Color32 = Color32::from_rgb(0xa6, 0xe7, 0xc9);
-pub const MINT_DEEP: Color32 = Color32::from_rgb(0x55, 0x79, 0x6b);
 /// Lyra's eyes. Use sparingly.
 pub const GOLD: Color32 = Color32::from_rgb(0xf5, 0xdb, 0xa5);
 pub const ROSE: Color32 = Color32::from_rgb(0xff, 0xc5, 0xdf);
