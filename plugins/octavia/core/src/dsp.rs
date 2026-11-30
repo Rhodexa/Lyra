@@ -31,6 +31,10 @@ impl Biquad {
         self.a1 = -2.0 * w.cos() / a0;
         self.a2 = (1.0 - alpha) / a0;
     }
+    /// The coefficients `[b0, b1, b2, a1, a2]` (for banks that keep them in columns).
+    pub fn coefficients(&self) -> [f32; 5] {
+        [self.b0, self.b1, self.b2, self.a1, self.a2]
+    }
     pub fn lowpass(sr: f32, hz: f32, q: f32) -> Self {
         let mut b = Self::default();
         b.set_lowpass(sr, hz, q);
@@ -115,15 +119,26 @@ impl StringLoop {
         let d = self.delay;
         let di = d as usize;
         let frac = d - di as f32;
-        let r0 = (self.w + len - di) % len;
-        let r1 = (r0 + len - 1) % len;
+        // Wrapping by compare, not `%`: a division per sample adds up.
+        let r0 = wrap(self.w + len - di, len);
+        let r1 = if r0 == 0 { len - 1 } else { r0 - 1 };
         let delayed = self.buf[r0] * (1.0 - frac) + self.buf[r1] * frac;
         // One-pole loss filter: more damping = darker, faster-dying highs.
         self.lp = delayed + self.damp * (self.lp - delayed);
         let y = input + self.gain * self.lp;
         self.buf[self.w] = y;
-        self.w = (self.w + 1) % len;
+        self.w = if self.w + 1 == len { 0 } else { self.w + 1 };
         y
+    }
+}
+
+/// `i % len` for `i < 2 * len`, without a division.
+#[inline]
+pub fn wrap(i: usize, len: usize) -> usize {
+    if i >= len {
+        i - len
+    } else {
+        i
     }
 }
 

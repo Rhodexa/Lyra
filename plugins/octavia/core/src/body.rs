@@ -14,7 +14,20 @@ use crate::instrument::Instrument;
 use crate::rand::Rng;
 
 pub struct Body {
-    modes: Vec<(Biquad, f32)>,
+    /// The modes: band-pass biquads and their gains, kept one column per
+    /// coefficient so the work for every mode can run side by side.
+    b0: Vec<f32>,
+    b1: Vec<f32>,
+    b2: Vec<f32>,
+    a1: Vec<f32>,
+    a2: Vec<f32>,
+    z1: Vec<f32>,
+    z2: Vec<f32>,
+    gain: Vec<f32>,
+    /// Each mode's output this sample, summed afterwards in eight running
+    /// totals: one long chain of additions would make every mode wait for
+    /// the one before.
+    out: Vec<f32>,
     direct: f32,
     /// A body this size barely radiates its lowest notes' fundamentals.
     radiation: [OnePole; 2],
@@ -34,15 +47,45 @@ impl Body {
             let gain = (0.12 + 0.22 * rng.uniform()) * (28.0 / count.max(1) as f32).sqrt();
             modes.push((Biquad::bandpass(sr, hz, q), gain));
         }
-        Self { modes, direct: inst.body_direct, radiation: [OnePole::new(sr, inst.radiation_hz); 2] }
+        let column = |i: usize| modes.iter().map(|(bq, _)| bq.coefficients()[i]).collect::<Vec<f32>>();
+        let n = modes.len();
+        Self {
+            b0: column(0),
+            b1: column(1),
+            b2: column(2),
+            a1: column(3),
+            a2: column(4),
+            z1: vec![0.0; n],
+            z2: vec![0.0; n],
+            gain: modes.iter().map(|m| m.1).collect(),
+            out: vec![0.0; n],
+            direct: inst.body_direct,
+            radiation: [OnePole::new(sr, inst.radiation_hz); 2],
+        }
     }
 
     #[inline]
     pub fn process(&mut self, x: f32) -> f32 {
-        let mut y = self.direct * x;
-        for (bq, g) in &mut self.modes {
-            y += *g * bq.process(x);
+        // Each mode: the transposed direct form II biquad (as `Biquad::process`).
+        let modes = self.b0.iter().zip(&self.b1).zip(&self.b2).zip(&self.a1).zip(&self.a2);
+        let state = self.z1.iter_mut().zip(self.z2.iter_mut()).zip(&self.gain).zip(self.out.iter_mut());
+        for (((((b0, b1), b2), a1), a2), (((z1, z2), g), out)) in modes.zip(state) {
+            let y = b0 * x + *z1;
+            *z1 = b1 * x - a1 * y + *z2;
+            *z2 = b2 * x - a2 * y;
+            *out = g * y;
         }
+        let mut lanes = [0.0f32; 8];
+        let (chunks, rest) = self.out.as_chunks::<8>();
+        for c in chunks {
+            for j in 0..8 {
+                lanes[j] += c[j];
+            }
+        }
+        for (j, o) in rest.iter().enumerate() {
+            lanes[j] += o;
+        }
+        let y = self.direct * x + lanes.iter().sum::<f32>();
         let y = self.radiation[0].highpass(y);
         self.radiation[1].highpass(y)
     }
@@ -116,10 +159,7 @@ impl BodyResponse {
         let x = ((hz.max(Self::LO).ln() - self.ln_lo) * self.per_ln).min((Self::POINTS - 2) as f32);
         let i = x as usize;
         let t = x - i as f32;
-        (
-            self.re[i] + (self.re[i + 1] - self.re[i]) * t,
-            self.im[i] + (self.im[i + 1] - self.im[i]) * t,
-        )
+        (self.re[i] + (self.re[i + 1] - self.re[i]) * t, self.im[i] + (self.im[i + 1] - self.im[i]) * t)
     }
 }
 

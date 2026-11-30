@@ -1743,9 +1743,13 @@ fn choose_double(high: f32, low: f32, prev: Option<u8>, hand: f32, inst: &Instru
         if o1 < -0.01 || o2 < -0.01 {
             continue;
         }
-        let stopped: Vec<f32> = [o1, o2].into_iter().filter(|o| o.abs() > 0.01).collect();
-        let (lo, hi) = stopped.iter().fold((f32::MAX, f32::MIN), |(a, b), &o| (a.min(o), b.max(o)));
-        let (mut cost, new_hand, shift) = if stopped.is_empty() || (lo >= hand - 0.01 && hi <= hand + inst.hand_span + 0.01) {
+        // The stopped (non-open) strings' offsets: lowest, highest, any at all.
+        // (No list: this runs on the audio thread, which must never allocate.)
+        let (lo, hi, any) = [o1, o2]
+            .into_iter()
+            .filter(|o| o.abs() > 0.01)
+            .fold((f32::MAX, f32::MIN, false), |(a, b, _), o| (a.min(o), b.max(o), true));
+        let (mut cost, new_hand, shift) = if !any || (lo >= hand - 0.01 && hi <= hand + inst.hand_span + 0.01) {
             (0.0, hand, 0.0)
         } else if hi - lo > inst.hand_span + 0.01 {
             continue; // the fingers can't stretch that far

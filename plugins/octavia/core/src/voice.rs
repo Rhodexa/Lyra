@@ -36,6 +36,9 @@ use crate::rand::{Rng, Wander};
 use std::f64::consts::{PI, TAU};
 
 pub const MAX_PARTIALS: usize = 160;
+/// Overtones summed side by side (see `process`); MAX_PARTIALS is a multiple of it.
+const LANES: usize = 8;
+const _: () = assert!(MAX_PARTIALS.is_multiple_of(LANES));
 
 pub struct BowVoice {
     sr: f32,
@@ -156,6 +159,14 @@ impl BowVoice {
             self.d_re[k] = (t_re[k] - self.re[k]) * inv;
             self.d_im[k] = (t_im[k] - self.im[k]) * inv;
         }
+        // The overtones are summed LANES at a time: past the active ones, up
+        // to the next whole chunk, they're silent (exactly, not the crumbs an
+        // earlier fade left behind).
+        let chunks = active.div_ceil(LANES);
+        let end = chunks * LANES;
+        for k in active..end {
+            (self.re[k], self.im[k], self.d_re[k], self.d_im[k]) = (0.0, 0.0, 0.0, 0.0);
+        }
         self.count = count;
 
         let nb = b.brightness.clamp(0.0, 1.0);
@@ -175,26 +186,39 @@ impl BowVoice {
             // Stick-slip is never perfectly periodic: fast jitter plus a slower
             // wobble. Before the bow has caught the string (grit), the slips
             // come irregularly: the period wanders wildly and the tone crunches.
-            let jitter = 1.0 + 0.0025 * self.jitter.next(dt) + 0.0015 * self.wobble.next(dt) + 0.04 * grit * self.slip.next(dt);
+            let jitter =
+                1.0 + 0.0025 * self.jitter.next(dt) + 0.0015 * self.wobble.next(dt) + 0.04 * grit * self.slip.next(dt);
             let crunch = 1.0 + 0.7 * grit * self.crunch.next(dt);
             let f = midi_to_hz(pitch) as f64 * jitter as f64;
             self.phase += TAU * f / sr;
             if self.phase >= TAU {
                 self.phase -= TAU;
             }
+            // Each overtone k+1 adds Im((re + i·im) · e^{i(k+1)φ}) = re·sin + im·cos.
+            // The phases e^{i(k+1)φ} come by rotation: lanes 1..=LANES first,
+            // then each lane steps LANES overtones at a time. Eight short
+            // independent chains instead of one long one, so they run side by side.
             let (s1, c1) = self.phase.sin_cos();
+            let (mut ps, mut pc) = ([0.0f64; LANES], [0.0f64; LANES]);
             let (mut s, mut c) = (s1, c1);
-            let mut acc = 0.0f64;
-            for k in 0..active {
-                // Im((re + i·im) · e^{i(k+1)φ}) = re·sin + im·cos
-                acc += self.re[k] as f64 * s + self.im[k] as f64 * c;
-                let ns = s * c1 + c * s1;
-                c = c * c1 - s * s1;
-                s = ns;
+            for j in 0..LANES {
+                (ps[j], pc[j]) = (s, c);
+                (s, c) = (s * c1 + c * s1, c * c1 - s * s1);
+            }
+            let (sn, cn) = (ps[LANES - 1], pc[LANES - 1]); // e^{i·LANES·φ}
+            let mut acc = [0.0f64; LANES];
+            let (res, ims) = (self.re[..end].as_chunks::<LANES>().0, self.im[..end].as_chunks::<LANES>().0);
+            for (re, im) in res.iter().zip(ims) {
+                for j in 0..LANES {
+                    acc[j] += re[j] as f64 * ps[j] + im[j] as f64 * pc[j];
+                    (ps[j], pc[j]) = (ps[j] * cn + pc[j] * sn, pc[j] * cn - ps[j] * sn);
+                }
+            }
+            for k in 0..end {
                 self.re[k] += self.d_re[k];
                 self.im[k] += self.d_im[k];
             }
-            tone[i] = acc as f32 * crunch;
+            tone[i] = acc.iter().sum::<f64>() as f32 * crunch;
 
             let w = self.rng.bipolar();
             let shaped = self.noise_lp.process(self.noise_hp.highpass(w));
@@ -212,12 +236,12 @@ impl BowVoice {
             let d = (sr / f).clamp(2.0, (len - 2) as f64) as f32;
             let di = d as usize;
             let fr = d - di as f32;
-            let r0 = (self.comb_w + len - di) % len;
-            let r1 = (r0 + len - 1) % len;
+            let r0 = crate::dsp::wrap(self.comb_w + len - di, len);
+            let r1 = if r0 == 0 { len - 1 } else { r0 - 1 };
             let delayed = self.comb[r0] * (1.0 - fr) + self.comb[r1] * fr;
             let y = raw + 0.9 * delayed;
             self.comb[self.comb_w] = y;
-            self.comb_w = (self.comb_w + 1) % len;
+            self.comb_w = if self.comb_w + 1 == len { 0 } else { self.comb_w + 1 };
             noise[i] = (0.5 * raw + 0.25 * y) * self.noise_amp;
         }
     }
