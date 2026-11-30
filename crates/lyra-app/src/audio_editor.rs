@@ -47,11 +47,13 @@ const CURVE_OUT: ParamInfo = ParamInfo::new(4, "Curve", -1.0, 1.0, 0.0, "", Curv
 /// This clip's knobs: gain, then each fade's length and curve. Each group
 /// is a column (a fade's length over its curve).
 const CLIP_KNOBS: [&ParamInfo; 5] = [&GAIN, &FADE_IN, &CURVE_IN, &FADE_OUT, &CURVE_OUT];
-const CLIP_GROUPS: &[&[usize]] = &[&[0], &[1, 2], &[3, 4]];
+/// Cell 5 isn't a knob: Reverse, a checkbox under Gain.
+const CLIP_GROUPS: &[&[usize]] = &[&[0, 5], &[1, 2], &[3, 4]];
+const REVERSE_CELL: usize = 5;
 
 /// A knob's cell on a plate (its name and value under it), and the narrowest
 /// a plate gets (its tag must fit).
-const CELL_W: f32 = 75.0;
+const CELL_W: f32 = 88.0;
 const PLATE_MIN_W: f32 = 84.0;
 /// The right panel is never narrower than this (its tabs and ● ▶ ■).
 const SIDE_MIN_W: f32 = 200.0;
@@ -154,6 +156,9 @@ struct PlateEdit {
     checkpoint: bool,
     /// (which knob, new value).
     change: Option<(usize, f32)>,
+    /// Where the groups' other cells are (indexes past the knobs: a
+    /// checkbox, say), for the caller to fill.
+    cells: Vec<Rect>,
 }
 
 /// This clip on screen: its window (in file seconds and as a frame) and
@@ -525,16 +530,21 @@ impl AudioEditor {
             if let Some((i, v)) = k.change {
                 set_level(&mut p.clips[ci], i, v);
             }
-            // In the plate's top row, opposite its tag: play the window backwards.
-            let top = pos2(rect.right() - 8.0, rect.top() + plate_head(ui));
-            let head = Rect::from_min_max(rect.min, top);
-            let layout = egui::Layout::right_to_left(egui::Align::Center);
-            let mut row = ui.new_child(egui::UiBuilder::new().id_salt("reverse").max_rect(head).layout(layout));
-            let mut on = p.clips[ci].reverse;
-            let r = widgets::checkbox(&mut row, &mut on, "Reverse").hint("Play this clip's window backwards");
-            if r.changed() {
-                h.checkpoint(p);
-                p.clips[ci].reverse = on;
+            // Under Gain (the cell its group leaves): play the window backwards.
+            if let Some(&c) = k.cells.get(REVERSE_CELL - CLIP_KNOBS.len()) {
+                // Centred on its cell, level with the knobs' middles (it may be a
+                // little wider than the cell: it overhangs evenly).
+                let (d, _, _) = cell(ui, rect.height());
+                let w = widgets::checkbox_width(ui, "Reverse");
+                let at = Rect::from_center_size(pos2(c.center().x, c.top() + d * 0.5), vec2(w, m.control_h));
+                let layout = egui::Layout::left_to_right(egui::Align::Center);
+                let mut cell = ui.new_child(egui::UiBuilder::new().id_salt("reverse").max_rect(at).layout(layout));
+                let mut on = p.clips[ci].reverse;
+                let r = widgets::checkbox(&mut cell, &mut on, "Reverse").hint("Play this clip's window backwards");
+                if r.changed() {
+                    h.checkpoint(p);
+                    p.clips[ci].reverse = on;
+                }
             }
         } else {
             ui.painter().rect_filled(rect, cr(0), theme::PANEL);
@@ -815,9 +825,9 @@ fn plate_layout(groups: &[&[usize]], lines_fit: usize) -> (usize, Vec<(usize, us
     (x, at)
 }
 
-/// A plate's top row: its tag, and a checkbox's height opposite it.
+/// A plate's top row: its tag.
 fn plate_head(ui: &Ui) -> f32 {
-    widgets::plate_tag_height(ui).max(theme::m().control_h)
+    widgets::plate_tag_height(ui)
 }
 
 /// How many knob lines fit in a plate `height` tall (under its top row).
@@ -852,10 +862,14 @@ fn knob_plate(
     // Even columns across the plate, so a lone knob sits centred.
     let (d, cell_h, with_value) = cell(ui, area.height());
     let cell = vec2(area.width() / cols.max(1) as f32, cell_h);
-    let mut edit = PlateEdit { checkpoint: false, change: None };
-    for (k, &info) in knobs.iter().enumerate() {
+    let place = |k: usize| {
         let (col, line) = at[k];
-        let r = Rect::from_min_size(pos2(area.left() + col as f32 * cell.x, top + line as f32 * cell.y), cell);
+        Rect::from_min_size(pos2(area.left() + col as f32 * cell.x, top + line as f32 * cell.y), cell)
+    };
+    let cells = (knobs.len()..at.len()).map(place).collect();
+    let mut edit = PlateEdit { checkpoint: false, change: None, cells };
+    for (k, &info) in knobs.iter().enumerate() {
+        let r = place(k);
         let mut v = vals[k];
         let knob = Rect::from_center_size(pos2(r.center().x, r.top() + d * 0.5), vec2(d, d));
         let resp = widgets::knob_at(ui, ui.id().with((salt, k)), knob, &mut v, info, color);
@@ -910,16 +924,16 @@ fn song_tick(p: &Project, id: AudioId, clip: Option<usize>, secs: f64, playhead:
 mod tests {
     #[test]
     fn plates_widen_instead_of_losing_knobs() {
-        let groups: &[&[usize]] = &[&[0], &[1, 2], &[3, 4]];
-        // Two lines or more: Gain, then each fade over its curve, three columns.
+        let groups = super::CLIP_GROUPS;
+        // Two lines or more: Gain over Reverse, then each fade over its curve.
         for lines in [2, 3] {
             let (cols, at) = super::plate_layout(groups, lines);
             assert_eq!(cols, 3);
-            assert_eq!(at, vec![(0, 0), (1, 0), (1, 1), (2, 0), (2, 1)]);
+            assert_eq!(at, vec![(0, 0), (1, 0), (1, 1), (2, 0), (2, 1), (0, 1)]);
         }
-        // One line: all five in a row, each fade beside its curve.
+        // One line: all of them in a row (Reverse right after Gain).
         let (cols, at) = super::plate_layout(groups, 1);
-        assert_eq!(cols, 5);
-        assert_eq!(at, vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]);
+        assert_eq!(cols, 6);
+        assert_eq!(at, vec![(0, 0), (2, 0), (3, 0), (4, 0), (5, 0), (1, 0)]);
     }
 }

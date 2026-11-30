@@ -1382,13 +1382,19 @@ pub fn slider(
     resp
 }
 
+/// How wide a [`checkbox`] with `label` is (box, gap, label).
+pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
+    let g = ui.fonts(|f| f.layout_no_wrap(label.to_string(), theme::read(13.0), theme::INK));
+    20.0 + 8.0 + g.size().x + 4.0
+}
+
 /// The checkbox (catalog-next, settled: C2): a sunken box, backlit with a dark
 /// tick when on; the label in Roboto beside it; the whole row (box and label,
 /// S tall) is the target. Returns the response (`changed()` when flipped).
 pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let h = theme::m().control_h;
     let g = ui.fonts(|f| f.layout_no_wrap(label.to_string(), theme::read(13.0), theme::INK));
-    let (r, mut resp) = ui.allocate_exact_size(vec2(20.0 + 8.0 + g.size().x + 4.0, h), Sense::click());
+    let (r, mut resp) = ui.allocate_exact_size(vec2(checkbox_width(ui, label), h), Sense::click());
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
