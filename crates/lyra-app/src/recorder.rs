@@ -529,6 +529,8 @@ pub fn actions(ui: &mut Ui, rec: &mut Recorder, can_append: bool) {
     if widgets::button(ui, Legend::Text("Append to clip"), None, hint).clicked() && usable && can_append {
         rec.ask = Some(Ask::Append);
     }
+    // Clear stands apart from keeping the take, so it's not hit by mistake.
+    ui.add_space(16.0);
     if widgets::button(ui, Legend::Text("Clear"), None, "Throw the tape away").clicked() {
         rec.shared.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }

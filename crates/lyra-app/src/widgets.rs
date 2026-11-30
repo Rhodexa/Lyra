@@ -282,7 +282,8 @@ pub fn paint_icon(p: &egui::Painter, r: Rect, icon: Icon, ink: Color32, _bg: Col
             p.add(tri([c + vec2(-4.0, -5.5) * u, c + vec2(6.0, 0.0) * u, c + vec2(-4.0, 5.5) * u]));
         }
         Icon::Stop => {
-            p.rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0) * u), cr(2), ink);
+            // Square: a rounded stop reads as a dot at small sizes.
+            p.rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0) * u), cr(0), ink);
         }
         Icon::Record => {
             p.circle_filled(c, 5.0 * u, ink);
@@ -952,12 +953,25 @@ fn paint_button(ui: &Ui, r: Rect, resp: &Response, legend: Legend, lit: Option<t
     };
     let k = r.height() / theme::SIZE_M;
     theme::outlined(p, r, (theme::CORNER * k).clamp(3.0, 5.0), body);
-    let ink = match lit {
-        Some(l) => theme::mix(l.rim, Color32::BLACK, 0.68),
-        None if hovered => Color32::WHITE,
-        None => theme::LEGEND,
+    let ink = match (lit, transport_light(legend)) {
+        (Some(l), _) => theme::mix(l.rim, Color32::BLACK, 0.68),
+        // The transport's icons carry their own colour, so they read at a glance.
+        (None, Some(l)) if hovered => l.hi,
+        (None, Some(l)) => l.mid,
+        (None, None) if hovered => Color32::WHITE,
+        (None, None) => theme::LEGEND,
     };
     paint_legend(ui, r, legend, ink, body, lit.is_some());
+}
+
+/// The colour a transport icon wears while idle: ▶ mint, ● pink, ■ amber.
+fn transport_light(legend: Legend) -> Option<theme::Light> {
+    match legend {
+        Legend::Icon(Icon::Play) => Some(theme::L_MINT),
+        Legend::Icon(Icon::Record) => Some(theme::L_PINK),
+        Legend::Icon(Icon::Stop) => Some(theme::L_AMBER),
+        _ => None,
+    }
 }
 
 /// A button's legend (icon, or caps text) centred in `r`.
