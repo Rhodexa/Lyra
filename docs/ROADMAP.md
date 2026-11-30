@@ -58,6 +58,12 @@ Editing dialogue and sound effects for an animation, end to end.
       out (knob groups and fields wrap into columns at small heights instead
       of disappearing); ■ stops a take. The Sampler gets its own pass later:
       it may become a built-in with a dedicated view (Rhodexa).
+- [ ] **The Editor tab: destructive tools** (next; Rhodexa's idea; the arrangement stays
+      non-destructive): select a range, then Silence it (clears the samples) or
+      Collapse it (closes the gap); Invert selection; Normalize. Every edit is a
+      new version of the file, so undo goes back.
+      It's a third tab on the shared waveform view (`wave_view`); its tools
+      go in the area's header as icons or short words.
 - [ ] **Recorder: system audio** (what the computer plays: a video, a call),
       which matters more than the microphone. Then hearing the input live
       through the chosen insert while recording.
@@ -66,10 +72,6 @@ Editing dialogue and sound effects for an animation, end to end.
       image sequence, its sound optional. Only for watching while placing
       sound: no editing, and no exporting video, ever.
 - [ ] **Sends**: one reverb for a whole scene, so every line sits in the same room.
-- [ ] **The destructive editor** (Rhodexa's idea; the arrangement stays
-      non-destructive): select a range, then Silence it (clears the samples) or
-      Collapse it (closes the gap); Invert selection; Normalize. Every edit is a
-      new version of the file, so undo goes back.
 - [ ] More waveform editing: split at the playhead, reverse; clips that follow tempo changes.
 - [ ] Drag sound files in from the file manager (needs window drag-and-drop on Wayland).
 - Idea, to decide: a ruler in frames or timecode for work against picture.
