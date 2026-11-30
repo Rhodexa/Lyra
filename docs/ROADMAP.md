@@ -51,8 +51,13 @@ After these, back to the areas below in their order.
 Editing dialogue and sound effects for an animation, end to end.
 
 - [ ] **The audio-clip editor, standardised**: it was the editor that started
-      the UI cleanup and still isn't on the catalog's widgets and layout.
-      The Recorder tab with it.
+      the UI cleanup. Done (565eb1e): one waveform canvas (`wave_view`) for
+      every tab, the tape drawn through it, the Editor tab renamed Clip (the
+      destructive Editor becomes a third tab on the same view), ■ stops a
+      take. Left: the plates laid out with `flex` instead of by hand (the
+      Recorder's `y += row`, the knob grid; Reverse falls off at normal
+      heights), "Wait for sound" 15 px short. Next for the same view: the
+      Sampler's sound panel (its zoom is on the Sampler's list).
 - [ ] **Recorder: system audio** (what the computer plays: a video, a call),
       which matters more than the microphone. Then hearing the input live
       through the chosen insert while recording.
