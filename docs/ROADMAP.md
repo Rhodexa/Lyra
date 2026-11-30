@@ -122,11 +122,11 @@ Spec: [specs/piano-roll.md](specs/piano-roll.md).
 
 ### Engine and plugins
 
-**Performance first** (measured 2026-11-29 with `lyra --profile`, see
-workshop/NOTES.md): Dawnbreaker and Muffins underrun live although a flat-out
-render needs only 12–17% of each block. Paced like a sound card, on the
-low-power profile, the same blocks take 31% on average and up to ~56%;
-Octavia is a third of Dawnbreaker's time, a reverb per insert another fifth.
+**Performance** (measured with `lyra --profile`, see workshop/NOTES.md):
+Dawnbreaker and Muffins underran live on the low-power profile; after two
+rounds of optimisation (about 25% less CPU) they no longer do (Rhodexa,
+2026-11-30). Paced like a sound card, Dawnbreaker's slowest blocks still take
+over half their budget, so the margin is thin.
 
 - [ ] A real-time priority for the audio thread (through rtkit, like other
       Linux audio apps): today it's a normal thread that anything can delay.
