@@ -50,14 +50,14 @@ After these, back to the areas below in their order.
 
 Editing dialogue and sound effects for an animation, end to end.
 
-- [ ] **The audio-clip editor, standardised**: it was the editor that started
-      the UI cleanup. Done (565eb1e): one waveform canvas (`wave_view`) for
-      every tab, the tape drawn through it, the Editor tab renamed Clip (the
-      destructive Editor becomes a third tab on the same view), ■ stops a
-      take. Left: the plates laid out with `flex` instead of by hand (the
-      Recorder's `y += row`, the knob grid; Reverse falls off at normal
-      heights), "Wait for sound" 15 px short. The Sampler gets its own pass
-      later: it may become a built-in with a dedicated view (Rhodexa, 2026-11-30).
+- [x] **The audio-clip editor, standardised** (2026-11-30): one waveform
+      canvas (`wave_view`) for every tab, the tape drawn through it; the
+      Editor tab is Clip (the destructive Editor becomes a third tab on the
+      same view); ▶ ■ (and ●) in the header, the clip's Reverse and the
+      tape's Clear / Append / Send beside them; plates that lay themselves
+      out (knob groups and fields wrap into columns at small heights instead
+      of disappearing); ■ stops a take. The Sampler gets its own pass later:
+      it may become a built-in with a dedicated view (Rhodexa).
 - [ ] **Recorder: system audio** (what the computer plays: a video, a call),
       which matters more than the microphone. Then hearing the input live
       through the chosen insert while recording.

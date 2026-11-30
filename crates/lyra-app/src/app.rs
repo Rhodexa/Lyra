@@ -1948,7 +1948,7 @@ impl LyraApp {
                     ui.add_space(6.0);
                     match area.editor {
                         Editor::Arrangement => area.playlist.toolbar(ui, p, st, actions),
-                        Editor::Audio => area.audio.toolbar(ui, p, h, st, recorder),
+                        Editor::Audio => area.audio.toolbar(ui, p, h, st, recorder, actions),
                         Editor::Automation => area.automation.toolbar(ui, p, h, st),
                         Editor::PianoRoll if has_channel => {
                             let color = theme::channel_color(p.channels[ch].color);

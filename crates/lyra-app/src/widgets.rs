@@ -1212,6 +1212,12 @@ fn show_hint(ctx: &egui::Context, id: egui::Id, under: Rect, text: &str) {
     );
 }
 
+/// How tall a plate's tag is (what `plate_tag` returns), for laying a plate
+/// out before drawing it.
+pub fn plate_tag_height(ui: &Ui) -> f32 {
+    ui.fonts(|f| f.row_height(&theme::label(11.0))) + 8.0
+}
+
 /// A plate's title (catalog-next, gap borders): a tag in the plate's
 /// top-left corner, the ground's colour, square where it meets the plate's
 /// edges and rounded at its free corner, the title in caps. The plate itself
