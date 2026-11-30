@@ -248,9 +248,15 @@ pub struct Audio {
     /// Index into the theme's palette.
     #[serde(default)]
     pub color: usize,
-    /// Mixer track it plays into (0 = master), like a channel's.
-    #[serde(default)]
-    pub mixer: usize,
+    /// Mixer track it plays into (0 = master), like a channel's; None: it
+    /// plays nowhere (a guide you only look at, or keep for later).
+    #[serde(default = "to_master")]
+    pub mixer: Option<usize>,
+}
+
+/// A sound saved without an insert plays into the master.
+fn to_master() -> Option<usize> {
+    Some(0)
 }
 
 impl Audio {
@@ -824,7 +830,7 @@ impl Project {
             start: 0.0,
             end: seconds.max(0.0),
             color,
-            mixer: 0,
+            mixer: Some(0),
         });
         self.audio.len() - 1
     }

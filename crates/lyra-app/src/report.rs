@@ -323,7 +323,7 @@ fn sheet(p: &Project, title: &str) -> String {
             private(&a.sample),
             lyra_plugin::gain_to_db(a.volume).pipe_db(),
             pan(a.pan),
-            mixer_name(p, a.mixer),
+            a.mixer.map_or_else(|| "none".to_string(), |m| mixer_name(p, m)),
             if a.mute { " (muted)" } else { "" }
         );
     }
@@ -335,7 +335,7 @@ fn sheet(p: &Project, title: &str) -> String {
         let used = m == 0
             || !t.effects.is_empty()
             || p.channels.iter().any(|c| c.mixer == m)
-            || p.audio.iter().any(|a| a.mixer == m);
+            || p.audio.iter().any(|a| a.mixer == Some(m));
         if !used {
             continue;
         }

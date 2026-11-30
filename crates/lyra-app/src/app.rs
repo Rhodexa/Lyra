@@ -710,7 +710,8 @@ impl LyraApp {
             }
             None => (a.start, a.end, a.volume),
         };
-        let (id, track) = (a.id, a.mixer);
+        // Heard on its own through its insert; one that plays nowhere in the song is still heard here (master).
+        let (id, track) = (a.id, a.mixer.unwrap_or(0));
         self.listen(Listening::Clip(id), data, from, to, track, gain);
     }
 
@@ -747,7 +748,7 @@ impl LyraApp {
                 self.history.checkpoint(&self.project);
                 let name = path.file_stem().map_or_else(|| base.clone(), |s| s.to_string_lossy().into_owned());
                 let i = self.project.add_audio(&name, &path.to_string_lossy(), tape.seconds() as f64);
-                self.project.audio[i].mixer = self.recorder.track; // it plays where you heard it
+                self.project.audio[i].mixer = Some(self.recorder.track); // it plays where you heard it
                 let id = self.project.audio[i].id;
                 // At the playhead, on the open clip's track (or the first empty one).
                 let track = self
@@ -1948,7 +1949,7 @@ impl LyraApp {
                     ui.add_space(6.0);
                     match area.editor {
                         Editor::Arrangement => area.playlist.toolbar(ui, p, st, actions),
-                        Editor::Audio => area.audio.toolbar(ui, p, h, st, recorder, actions),
+                        Editor::Audio => area.audio.toolbar(ui, p, h, st),
                         Editor::Automation => area.automation.toolbar(ui, p, h, st),
                         Editor::PianoRoll if has_channel => {
                             let color = theme::channel_color(p.channels[ch].color);

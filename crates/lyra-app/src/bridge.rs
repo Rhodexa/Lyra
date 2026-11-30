@@ -308,6 +308,8 @@ pub fn compile_audio(p: &Project, samples: &mut Samples) -> AudioLane {
             continue;
         }
         let Some(a) = clip.audio().and_then(|id| p.audio(id)).filter(|a| !a.mute) else { continue };
+        // A sound sent nowhere doesn't play in the song.
+        let Some(track) = a.mixer else { continue };
         let Ok(data) = samples.get(&a.sample) else { continue };
         let fade = |f: lyra_model::Fade| (f.len, f.tension);
         regions.push(AudioRegion {
@@ -321,7 +323,7 @@ pub fn compile_audio(p: &Project, samples: &mut Samples) -> AudioLane {
             pan: a.pan,
             fade_in: fade(clip.fade_in),
             fade_out: fade(clip.fade_out),
-            track: a.mixer,
+            track,
             reverse: clip.reverse,
             data,
         });
@@ -408,7 +410,7 @@ mod tests {
         c.gain = -6.0; // the clip's own gain adds to the source's
         p.clips.push(c);
         p.clips.push(Clip::of_audio(id, 3, 0, 48));
-        p.audio[a].mixer = 5;
+        p.audio[a].mixer = Some(5);
         p.tracks[3].mute = true;
         let lane = compile_audio(&p, &mut Samples::default());
         assert_eq!(lane.regions.len(), 1, "the muted track's clip is skipped");
@@ -418,6 +420,9 @@ mod tests {
         assert!((r.gain - 0.251).abs() < 0.01, "half, then -6 dB, got {}", r.gain);
         assert!(r.trim.1 <= 0.3);
         assert_eq!(r.fade_in, (0.005, 0.0), "new clips fade 5 ms at each end");
+        // Sent nowhere (a guide you only look at): it doesn't play in the song.
+        p.audio[a].mixer = None;
+        assert!(compile_audio(&p, &mut Samples::default()).regions.is_empty());
     }
 }
 

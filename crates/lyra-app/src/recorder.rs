@@ -468,10 +468,10 @@ where
 // recorder's controls, the waveform view shows the tape. The header carries
 // what you do with a take: its name, Append, Send.
 
-use crate::flex;
+use crate::flex::{self, Grow, Px};
 use crate::theme;
 use crate::widgets::Hint;
-use crate::widgets::{self, Icon, Legend};
+use crate::widgets::{self, Legend};
 use egui::{pos2, vec2, Align, Align2, FontId, Layout, Rect, Sense, Ui, UiBuilder};
 
 /// A child ui laid out left to right inside `r`.
@@ -486,80 +486,30 @@ pub fn clock(secs: f64) -> String {
     format!("{}:{:04.1}", (secs / 60.0) as u32, secs % 60.0)
 }
 
-/// The header's left part: the take's name, how long the tape is and what
-/// it's doing. (Its actions and ● go on the right: [`actions`], [`record_button`].)
-pub fn header(ui: &mut Ui, rec: &mut Recorder) {
-    let m = theme::m();
-    let (secs, state, has_tape) = {
-        let s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
-        (s.tape.seconds(), s.state, s.tape.frames() > 0)
-    };
-    widgets::text_field(ui, &mut rec.prefix, 160.0, "recorder-prefix", "Take name")
-        .hint("A kept take is called this, plus the date and time");
-    let status = match state {
-        State::Recording => "recording",
-        State::Waiting => "waiting for a sound…",
-        State::Stopped if has_tape => "paused",
-        State::Stopped => "empty",
-    };
-    let ink = if state == State::Stopped { theme::TEXT_DIM } else { theme::ROSE };
-    ui.label(egui::RichText::new(format!("{}  {status}", clock(secs))).monospace().size(m.text_small + 1.0).color(ink));
-    if state != State::Stopped {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
-    }
-}
-
-/// What you do with a take (in a right-to-left header): send it to the
-/// arranger, append it to the open clip, or clear the tape.
-pub fn actions(ui: &mut Ui, rec: &mut Recorder, can_append: bool) {
-    let (state, has_tape) = {
-        let s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
-        (s.state, s.tape.frames() > 0)
-    };
-    let usable = has_tape && state == State::Stopped;
-    let hint = "Write the tape as a file and place it on the arrangement, at the playhead (the tape empties)";
-    if widgets::button(ui, Legend::Text("Send to arranger"), None, hint).clicked() && usable {
-        rec.ask = Some(Ask::SendToArranger);
-    }
-    let hint = if can_append {
-        "Add the tape to the end of the open audio clip, as a new version of its file (undo goes back; the tape empties)"
-    } else {
-        "Open an audio clip first (on the arrangement) to append the tape to it"
-    };
-    if widgets::button(ui, Legend::Text("Append to clip"), None, hint).clicked() && usable && can_append {
-        rec.ask = Some(Ask::Append);
-    }
-    // Clear stands apart from keeping the take, so it's not hit by mistake.
-    ui.add_space(16.0);
-    if widgets::button(ui, Legend::Text("Clear"), None, "Throw the tape away").clicked() {
-        rec.shared.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    }
-}
-
-/// ● record / ❚❚ pause (Record again carries on at the end of the tape).
-pub fn record_button(ui: &mut Ui, rec: &mut Recorder) {
-    let mut s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
-    let running = s.state != State::Stopped;
-    let (icon, hint) = if running {
-        (Icon::Pause, "Pause (Record again carries on at the end)")
-    } else {
-        (Icon::Record, "Record (carries on at the end of the tape)")
-    };
-    if widgets::button(ui, Legend::Icon(icon), running.then_some(theme::L_PINK), hint).clicked() {
-        if running {
-            s.pause();
-        } else {
-            s.record();
-        }
-    }
-}
-
 /// The input meter's column at the plate's right (meter and its margins).
 const METER_COLUMN: f32 = 30.0;
 
-/// The plate under the tabs: where the tape listens, where it
-/// plays and how a take starts, and the input meter (slim, at the right edge).
-pub fn plate(ui: &mut Ui, r: Rect, rec: &mut Recorder, tracks: &[String]) {
+/// How wide one column of the Recorder's fields is.
+const FIELD_W: f32 = 220.0;
+/// Its fields, and how they fold into columns in a plate `height` tall.
+const FIELDS: usize = 5;
+fn field_lines(height: f32) -> usize {
+    let m = theme::m();
+    let field_h = m.text_small + 3.0 + m.control_h;
+    (((height - 12.0 + 8.0) / (field_h + 8.0)).floor() as usize).clamp(1, FIELDS)
+}
+
+/// How wide the Recorder's plate is at `height`: as many columns of fields
+/// as it takes, and the meter beside them.
+pub fn plate_width(height: f32) -> f32 {
+    let cols = FIELDS.div_ceil(field_lines(height)) as f32;
+    16.0 + cols * FIELD_W + (cols - 1.0) * 10.0 + METER_COLUMN
+}
+
+/// The plate under the strip: the take's name, where the tape listens, where
+/// it plays, how a take starts, and keeping it (to the arranger, appended to
+/// the open clip) or clearing it; the input meter slim at the right edge.
+pub fn plate(ui: &mut Ui, r: Rect, rec: &mut Recorder, tracks: &[String], can_append: bool) {
     let m = theme::m();
     ui.painter().rect_filled(r, theme::cr(0), theme::PANEL);
     let meter = Rect::from_min_max(pos2(r.right() - 22.0, r.top() + 8.0), pos2(r.right() - 8.0, r.bottom() - 8.0));
@@ -568,20 +518,32 @@ pub fn plate(ui: &mut Ui, r: Rect, rec: &mut Recorder, tracks: &[String]) {
         let s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
         (s.tape.frames() > 0, s.state != State::Stopped, s.level, s.threshold, s.wait_for_sound)
     };
-    // Three fields, a caps label above each control: where it listens, where
-    // it plays, and how a take starts. They stack down the plate and, when
-    // the height runs out, wrap into another column (like the Clip tab's knobs).
+    // Five fields, a caps label above each control. They stack down the
+    // plate and, when the height runs out, wrap into another column (the
+    // plate is as wide as that takes: `plate_width`).
     let field_h = m.text_small + 3.0 + m.control_h;
-    let lines = (((body.height() + 8.0) / (field_h + 8.0)).floor() as usize).clamp(1, 3);
-    let cols = 3usize.div_ceil(lines);
-    let columns = flex::even_row(body, cols, 10.0);
+    let lines = field_lines(r.height());
+    // In one row (the editor at its shortest), KEEP's three buttons get the most room.
+    let columns = if lines == 1 {
+        flex::row(body, [Grow(1.0), Grow(1.1), Grow(1.0), Grow(1.0), Grow(1.7)], 10.0).to_vec()
+    } else {
+        flex::even_row(body, FIELDS.div_ceil(lines), 10.0)
+    };
     let cell = |i: usize| {
         let c = columns[i / lines];
         Rect::from_min_size(pos2(c.left(), c.top() + (i % lines) as f32 * (field_h + 8.0)), vec2(c.width(), field_h))
     };
-    let [input_f, plays_f, start_f] = [cell(0), cell(1), cell(2)];
+    let [name_f, input_f, plays_f, start_f, keep_f] = [cell(0), cell(1), cell(2), cell(3), cell(4)];
     let control = |f: Rect| Rect::from_min_max(pos2(f.left(), f.bottom() - m.control_h), f.max);
     let fits = |f: Rect| f.bottom() <= body.bottom() + 1.0;
+    if fits(name_f) {
+        widgets::field_label(ui, name_f.min, "NAME");
+        let f = control(name_f);
+        inside(ui, f, "prefix", |ui| {
+            widgets::text_field(ui, &mut rec.prefix, f.width(), "recorder-prefix", "Take name")
+                .hint("A kept take is called this, plus the date and time");
+        });
+    }
     if fits(input_f) {
         widgets::field_label(ui, input_f.min, "INPUT");
         let f = control(input_f);
@@ -622,6 +584,35 @@ pub fn plate(ui: &mut Ui, r: Rect, rec: &mut Recorder, tracks: &[String]) {
             if s.state == State::Waiting && !s.wait_for_sound {
                 s.state = State::Recording;
             }
+        }
+    }
+    if fits(keep_f) {
+        widgets::field_label(ui, keep_f.min, "KEEP");
+        let usable = has_tape && !running;
+        let [to_arranger, append, _, clear] =
+            flex::row(control(keep_f), [Grow(1.4), Grow(1.0), Px(8.0), Grow(0.9)], 4.0);
+        let hint = "Write the tape as a file and place it on the arrangement, at the playhead (the tape empties)";
+        let id = ui.id();
+        if widgets::button_at(ui, to_arranger, id.with("send"), Legend::Text("To arranger"), None, hint).clicked()
+            && usable
+        {
+            rec.ask = Some(Ask::SendToArranger);
+        }
+        let hint = if can_append {
+            "Add the tape to the end of the open audio clip, as a new version of its file (undo goes back; the tape empties)"
+        } else {
+            "Open an audio clip first (on the arrangement) to append the tape to it"
+        };
+        if widgets::button_at(ui, append, id.with("append"), Legend::Text("Append"), None, hint).clicked()
+            && usable
+            && can_append
+        {
+            rec.ask = Some(Ask::Append);
+        }
+        // Clear stands apart from keeping the take, so it's not hit by mistake.
+        if widgets::button_at(ui, clear, id.with("clear"), Legend::Text("Clear"), None, "Throw the tape away").clicked()
+        {
+            rec.shared.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
     }
     if let Some(e) = &rec.error {

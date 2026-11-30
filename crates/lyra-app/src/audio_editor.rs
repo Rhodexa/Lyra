@@ -45,17 +45,16 @@ const CURVE_IN: ParamInfo = ParamInfo::new(2, "Curve", -1.0, 1.0, 0.0, "", Curve
 const CURVE_OUT: ParamInfo = ParamInfo::new(4, "Curve", -1.0, 1.0, 0.0, "", Curve::Linear);
 
 /// This clip's knobs: gain, then each fade's length and curve. Each group
-/// stays on one line (a fade beside its curve).
+/// is a column (a fade's length over its curve).
 const CLIP_KNOBS: [&ParamInfo; 5] = [&GAIN, &FADE_IN, &CURVE_IN, &FADE_OUT, &CURVE_OUT];
 const CLIP_GROUPS: &[&[usize]] = &[&[0], &[1, 2], &[3, 4]];
-/// Every copy's volume: the same fader as its row in the Audio rack.
-const SOURCE_KNOBS: [&ParamInfo; 1] = [&crate::rack::VOLUME];
-const SOURCE_GROUPS: &[&[usize]] = &[&[0]];
 
 /// A knob's cell on a plate (its name and value under it), and the narrowest
 /// a plate gets (its tag must fit).
 const CELL_W: f32 = 75.0;
 const PLATE_MIN_W: f32 = 84.0;
+/// The right panel is never narrower than this (its tabs and ● ▶ ■).
+const SIDE_MIN_W: f32 = 200.0;
 const HANDLE_R: f32 = 10.0;
 /// The trim lines can be grabbed this far to either side.
 const TRIM_GRAB: f32 = 5.0;
@@ -110,6 +109,8 @@ pub struct AudioEditor {
     tape_view: WaveView,
     /// Which tab shows: the clip, or the scratch tape (Recorder).
     pub tab: AudioTab,
+    /// Reverse was pressed on this clip (the strip asks; `show` does it).
+    flip: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -262,32 +263,12 @@ fn hover(v: &View, p: &Project, a: &lyra_model::Audio, frame: Option<&Frame>, po
 
 impl AudioEditor {
     /// The editor's header row: the clip's name and how many copies play it.
-    /// The header row: the sound's name and what you can do with it; ▶ ■
-    /// (and the Recorder's ●) at the far right, in the same place in every tab.
-    pub fn toolbar(
-        &mut self,
-        ui: &mut Ui,
-        p: &mut Project,
-        h: &mut History,
-        st: &mut UiState,
-        rec: &mut Recorder,
-        out: &mut Vec<Action>,
-    ) {
-        if self.tab == AudioTab::Recorder {
-            let can_append = current(p, st).is_some();
-            crate::recorder::header(ui, rec);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.transport(ui, p, st, rec, out);
-                crate::recorder::record_button(ui, rec);
-                ui.add_space(10.0);
-                crate::recorder::actions(ui, rec, can_append);
-            });
-            return;
-        }
-        let Some(i) = current(p, st) else {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.transport(ui, p, st, rec, out));
-            return;
-        };
+    /// The header row, the editor area's own (the same in every tab): the
+    /// sound it shows (name, copies) and where that sound goes: how loud, and
+    /// into which mixer insert (or none).
+    pub fn toolbar(&mut self, ui: &mut Ui, p: &mut Project, h: &mut History, st: &mut UiState) {
+        let m = theme::m();
+        let Some(i) = current(p, st) else { return };
         let a = &p.audio[i];
         let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 4.0, theme::channel_color(a.color));
@@ -302,47 +283,132 @@ impl AudioEditor {
         let file = crate::samples::path_for(&p.audio[i].sample);
         ui.label(RichText::new(format!("{copies}× on the playlist")).small().color(theme::TEXT_DIM))
             .hint(file.display().to_string());
-        // At the right: ▶ ■, then the clip's action (play its window backwards).
-        let clip = context_clip(p, st, id);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            self.transport(ui, p, st, rec, out);
+            // Its insert (right to left: added first, so rightmost).
+            let names: Vec<String> = p.mixer.iter().map(|t| t.name.clone()).collect();
+            let size = vec2(m.control_h, m.control_h);
+            let (mut r, picked) = widgets::insert_picker(ui, ("audio-send", id), size, &names, p.audio[i].mixer, true);
+            let mut send = p.audio[i].mixer;
+            if let Some(t) = picked {
+                send = t;
+                r.mark_changed();
+            }
+            let r = if ui.memory(|m| m.any_popup_open()) {
+                r
+            } else {
+                r.hint("Where this sound plays in the mixer (M = master, – = nowhere: a guide you only see)")
+            };
+            if crate::rack::tracked(&r, h, p) {
+                p.audio[i].mixer = send;
+            }
+            ui.label(RichText::new("SEND").small().color(theme::TEXT_DIM));
             ui.add_space(10.0);
-            if let Some(ci) = clip {
-                let on = p.clips[ci].reverse;
-                let hint = "Play this clip's window backwards";
-                if widgets::button(ui, widgets::Legend::Text("Reverse"), on.then_some(theme::L_MINT), hint).clicked() {
-                    h.checkpoint(p);
-                    p.clips[ci].reverse = !on;
-                }
+            // How loud it goes there (every copy: the same fader as its row in the Audio rack).
+            let mut volume = p.audio[i].volume;
+            let color = theme::channel_color(p.audio[i].color);
+            let r = widgets::knob(ui, &mut volume, &crate::rack::VOLUME, m.control_h, color);
+            if crate::rack::tracked(&r, h, p) {
+                p.audio[i].volume = volume;
             }
         });
     }
 
-    /// ▶ ■ for what this tab shows (right to left: ■ is added first).
-    fn transport(&mut self, ui: &mut Ui, p: &Project, st: &mut UiState, rec: &mut Recorder, out: &mut Vec<Action>) {
+    /// The strip under the tabs: ● ▶ ■ at a size you can't miss. ● on the
+    /// Clip tab goes to the Recorder, armed: it starts at the first sound.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
+    fn strip(
+        &mut self,
+        ui: &mut Ui,
+        r: Rect,
+        b: f32,
+        p: &Project,
+        st: &mut UiState,
+        rec: &mut Recorder,
+        out: &mut Vec<Action>,
+    ) {
+        let m = theme::m();
+        ui.painter().rect_filled(r, cr(0), theme::PANEL);
+        let inner = r.shrink((r.height() - b) * 0.5);
+        let [rec_r, play_r, stop_r, info_r] = flex::row(inner, [Px(b), Px(b), Px(b), Grow(1.0)], 4.0);
         let recorder = self.tab == AudioTab::Recorder;
+        let (state, secs) = {
+            let s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
+            (s.state, s.tape.seconds())
+        };
+        let running = state != crate::recorder::State::Stopped;
+        let (icon, hint) = match (recorder, running) {
+            (_, true) => (widgets::Icon::Pause, "Pause (Record again carries on at the end of the tape)"),
+            (true, false) => (widgets::Icon::Record, "Record (carries on at the end of the tape)"),
+            (false, false) => {
+                (widgets::Icon::Record, "Record a take: opens the Recorder, waiting for you to start speaking")
+            }
+        };
+        let lit = running.then_some(theme::L_PINK);
+        if widgets::button_at(ui, rec_r, ui.id().with("rec"), widgets::Legend::Icon(icon), lit, hint).clicked() {
+            let mut s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
+            if running {
+                s.pause();
+            } else {
+                if !recorder {
+                    self.tab = AudioTab::Recorder;
+                    s.wait_for_sound = true;
+                }
+                s.record();
+            }
+        }
         let what = match self.tab {
             AudioTab::Recorder => Some(Listening::Tape),
             AudioTab::Clip => current(p, st).map(|i| Listening::Clip(p.audio[i].id)),
         };
         let heard = st.listening.is_some_and(|(w, _)| Some(w) == what);
-        let hint = if recorder { "Stop: playing and recording" } else { "Stop" };
-        if widgets::button(ui, widgets::Legend::Icon(widgets::Icon::Stop), None, hint).clicked() {
+        let hint = if recorder { "Hear the tape" } else { "Hear this clip (its window), through its insert" };
+        let play = widgets::Legend::Icon(widgets::Icon::Play);
+        if widgets::button_at(ui, play_r, ui.id().with("listen"), play, heard.then_some(theme::L_MINT), hint).clicked()
+        {
+            out.push(if recorder { Action::ListenTape } else { Action::ListenClip });
+        }
+        let hint = "Stop: playing, and recording";
+        if widgets::button_at(ui, stop_r, ui.id().with("stop"), widgets::Legend::Icon(widgets::Icon::Stop), None, hint)
+            .clicked()
+        {
             out.push(Action::StopListening);
-            if recorder {
-                rec.shared.lock().unwrap_or_else(|e| e.into_inner()).pause(); // a take in progress stops too
+            rec.shared.lock().unwrap_or_else(|e| e.into_inner()).pause(); // a take in progress stops too
+        }
+        // The clip's direction (on the Clip tab), at the strip's right.
+        let clip = current(p, st).and_then(|i| context_clip(p, st, p.audio[i].id));
+        if let (false, Some(ci)) = (recorder, clip) {
+            let legend = widgets::Legend::Text("Reverse");
+            let size = widgets::button_size(ui, legend);
+            let at = Rect::from_min_size(pos2(info_r.right() - size.x, info_r.center().y - size.y * 0.5), size);
+            let on = p.clips[ci].reverse;
+            let hint = "Play this clip's window backwards";
+            if widgets::button_at(ui, at, ui.id().with("reverse"), legend, on.then_some(theme::L_MINT), hint).clicked()
+            {
+                self.flip = Some(ci);
             }
         }
-        let hint = if recorder { "Hear the tape" } else { "Hear this clip (its window), through its insert" };
-        let lit = heard.then_some(theme::L_MINT);
-        if widgets::button(ui, widgets::Legend::Icon(widgets::Icon::Play), lit, hint).clicked() {
-            out.push(if recorder { Action::ListenTape } else { Action::ListenClip });
+        // The tape's length and what it's doing (on the Recorder).
+        if recorder {
+            let status = match state {
+                crate::recorder::State::Recording => "recording",
+                crate::recorder::State::Waiting => "waiting…",
+                crate::recorder::State::Stopped if secs > 0.0 => "paused",
+                crate::recorder::State::Stopped => "empty",
+            };
+            let ink = if running { theme::ROSE } else { theme::TEXT_DIM };
+            let at = info_r.left_center() + vec2(8.0, 0.0);
+            let text = format!("{}  {status}", crate::recorder::clock(secs));
+            ui.painter_at(info_r).text(at, Align2::LEFT_CENTER, text, FontId::monospace(m.text_small + 1.0), ink);
+            if running {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
+            }
         }
     }
 
-    /// The editor: at the left the tabs (CLIP / RECORDER: two tools that
-    /// work together, not modes) over the tab's plates; at the right the
-    /// waveform view. ▶ ■ live in the header (see `toolbar`).
+    /// The editor: the waveform view at the left; at the right the tabs
+    /// (CLIP / RECORDER: two tools that work together, not modes), the strip
+    /// with ● ▶ ■, and the tab's properties.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
@@ -359,34 +425,48 @@ impl AudioEditor {
         let size = ui.available_size().max(vec2(420.0, 120.0));
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         // Gap borders: the editor is one frame (its edges are the area's seams
-        // and the header's line); tabs, plates and the waveform are surfaces
-        // on it, one gap apart.
+        // and the header's line); waveform, tabs, strip and plates are
+        // surfaces on it, one gap apart.
         let frame = gap::Frame::paint(ui.painter(), rect, theme::GROUND, 0.0);
-        // The left column is as wide as the Clip tab's plates need at this
-        // height (they widen instead of losing knobs); the Recorder's plate
-        // takes the same width, so switching tabs never moves the canvas.
-        let tabs_h = m.control_h + gap::GAP;
-        let plates_h = frame.inner.height() - tabs_h;
-        let (clip_w, source_w) = (plate_width(ui, CLIP_GROUPS, plates_h), plate_width(ui, SOURCE_GROUPS, plates_h));
-        let [left, canvas] = flex::row(frame.inner, [Px(clip_w + gap::GAP + source_w), Grow(1.0)], gap::GAP);
-        let [tabs_r, plates] = flex::col(left, [Px(tabs_h), Grow(1.0)], 0.0);
+        // The panel is as wide as its tab needs at this height (the Clip
+        // tab's knobs widen instead of hiding). It sits at the right, so the
+        // waveform's left edge and zoom stay put when the tab changes.
+        // ● ▶ ■ big (M) when there's room, S when the editor is short.
+        let key = if frame.inner.height() >= 240.0 { theme::SIZE_M } else { theme::SIZE_S };
+        let (tabs_h, strip_h) = (m.control_h + gap::GAP, key + 12.0);
+        let plates_h = frame.inner.height() - tabs_h - strip_h - gap::GAP;
+        let side_w = match self.tab {
+            AudioTab::Clip => plate_width(ui, CLIP_GROUPS, plates_h).max(SIDE_MIN_W),
+            // Never more than about half the editor: its fields narrow instead.
+            AudioTab::Recorder => {
+                crate::recorder::plate_width(plates_h).min(frame.inner.width() * 0.55).max(SIDE_MIN_W)
+            }
+        };
+        let [canvas, side] = flex::row(frame.inner, [Grow(1.0), Px(side_w)], gap::GAP);
+        let [tabs_r, rest] = flex::col(side, [Px(tabs_h), Grow(1.0)], 0.0);
+        let [strip_r, plates] = flex::col(rest, [Px(strip_h), Grow(1.0)], gap::GAP);
         let tabs = ["Clip", "Recorder"];
         if let Some(t) = widgets::tab_row(ui, tabs_r, &tabs, self.tab as usize, ui.id().with("audio-tabs")) {
             self.tab = if t == 0 { AudioTab::Clip } else { AudioTab::Recorder };
+        }
+        self.strip(ui, strip_r, key, p, st, rec, out);
+        if let Some(ci) = self.flip.take() {
+            h.checkpoint(p);
+            p.clips[ci].reverse = !p.clips[ci].reverse;
         }
         let what = match self.tab {
             AudioTab::Recorder => Some(Listening::Tape),
             AudioTab::Clip => current(p, st).map(|i| Listening::Clip(p.audio[i].id)),
         };
         let heard = st.listening.filter(|(w, _)| Some(*w) == what).map(|(_, at)| at);
-        let recorder = self.tab == AudioTab::Recorder;
-        if recorder {
+        if self.tab == AudioTab::Recorder {
             let tracks: Vec<String> = p.mixer.iter().map(|t| t.name.clone()).collect();
-            crate::recorder::plate(ui, plates, rec, &tracks);
+            let can_append = current(p, st).is_some();
+            crate::recorder::plate(ui, plates, rec, &tracks, can_append);
             self.show_tape(ui, canvas, rec, heard);
             return;
         }
-        self.show_clip(ui, plates, clip_w, canvas, p, h, st, samples, playhead, heard, out);
+        self.show_clip(ui, plates, canvas, p, h, st, samples, playhead, heard, out);
     }
 
     /// The tape in the waveform view: the same view as a clip's, growing
@@ -426,7 +506,6 @@ impl AudioEditor {
         &mut self,
         ui: &mut Ui,
         plates: Rect,
-        clip_w: f32,
         canvas: Rect,
         p: &mut Project,
         h: &mut History,
@@ -451,32 +530,27 @@ impl AudioEditor {
         };
         let rect = plates;
 
-        // ── Knobs at the left: this clip's (when one is picked), then every copy's ──
+        // ── The plate: this clip's own gain, fades and direction ──
         let id = p.audio[ai].id;
         let clip = context_clip(p, st, id);
         let color = theme::channel_color(p.audio[ai].color);
-        let mut x = rect.left();
         if let Some(ci) = clip {
-            let plate = Rect::from_min_max(pos2(x, rect.top()), pos2(x + clip_w, rect.bottom()));
             let vals = levels(&p.clips[ci]);
-            let k = knob_plate(ui, plate, "THIS CLIP", "clip-knob", &CLIP_KNOBS, CLIP_GROUPS, &vals, color);
+            let k = knob_plate(ui, rect, "THIS CLIP", "clip-knob", &CLIP_KNOBS, CLIP_GROUPS, &vals, color);
             if k.checkpoint {
                 h.checkpoint(p);
             }
             if let Some((i, v)) = k.change {
                 set_level(&mut p.clips[ci], i, v);
             }
-            x += clip_w + gap::GAP;
-        }
-        // The last plate takes the rest of the column (no hole of ground beside it).
-        let plate = Rect::from_min_max(pos2(x, rect.top()), rect.max);
-        let vals = [p.audio[ai].volume];
-        let k = knob_plate(ui, plate, "EVERY COPY", "source-knob", &SOURCE_KNOBS, SOURCE_GROUPS, &vals, color);
-        if k.checkpoint {
-            h.checkpoint(p);
-        }
-        if let Some((_, v)) = k.change {
-            p.audio[ai].volume = v;
+        } else {
+            ui.painter().rect_filled(rect, cr(0), theme::PANEL);
+            let top = rect.top() + widgets::plate_tag(ui, rect, "THIS CLIP") + 12.0;
+            let text = "Click a copy of this sound on the arrangement to set its own gain, fades and direction.";
+            let galley = ui.fonts(|f| {
+                f.layout(text.into(), FontId::proportional(m.text_small), theme::TEXT_DIM, rect.width() - 16.0)
+            });
+            ui.painter_at(rect).galley(pos2(rect.left() + 8.0, top), galley, theme::TEXT_DIM);
         }
 
         // ── The waveform: the shared view; this tab adds the clip's things ──
@@ -711,36 +785,51 @@ impl AudioEditor {
     }
 }
 
-/// How tall one knob's cell is: the knob, its name and its value.
-fn cell_h() -> f32 {
+/// A knob's diameter, its cell's height and whether the value shows under
+/// its name: the large knob, the small one when not even one line of large
+/// ones fits, and the small one with its name only (the value is in its
+/// hint) when the editor is at its shortest.
+fn cell(ui: &Ui, height: f32) -> (f32, f32, bool) {
     let m = theme::m();
-    m.knob_large + 2.0 * m.text_small + 12.0
+    let room = height - plate_head(ui) - 4.0;
+    let large = m.knob_large + 2.0 * m.text_small + 12.0;
+    let small = m.knob_small + 2.0 * m.text_small + 8.0;
+    if room >= large {
+        (m.knob_large, large, true)
+    } else if room >= small {
+        (m.knob_small, small, true)
+    } else {
+        (m.knob_small, m.knob_small + m.text_small + 6.0, false)
+    }
 }
 
-/// Where a plate's knobs go at `height`: groups (a fade's length and its
-/// curve) each stay on one line; lines stack down the plate and, when the
-/// height runs out, wrap into another column of groups. Returns how many
-/// cells wide the plate is and each knob's (column, line).
+/// Where a plate's knobs go when `lines_fit` lines of knobs fit: each group
+/// (a fade's length over its curve) is a column; groups stand side by side;
+/// a group taller than the plate folds into the next column, so at one line
+/// everything sits in a row. Returns how many cells wide the plate is and
+/// each knob's (column, line).
 fn plate_layout(groups: &[&[usize]], lines_fit: usize) -> (usize, Vec<(usize, usize)>) {
     let lines = lines_fit.max(1);
     let n = groups.iter().map(|g| g.len()).sum();
     let mut at = vec![(0, 0); n];
-    // Each column of groups is as wide as its widest group.
     let mut x = 0;
-    for column in groups.chunks(lines) {
-        for (line, g) in column.iter().enumerate() {
-            for (j, &k) in g.iter().enumerate() {
-                at[k] = (x + j, line);
-            }
+    for g in groups {
+        for (j, &k) in g.iter().enumerate() {
+            at[k] = (x + j / lines, j % lines);
         }
-        x += column.iter().map(|g| g.len()).max().unwrap_or(1);
+        x += g.len().div_ceil(lines);
     }
     (x, at)
 }
 
-/// How many knob lines fit in a plate `height` tall (under its tag).
+/// A plate's top row: its tag.
+fn plate_head(ui: &Ui) -> f32 {
+    widgets::plate_tag_height(ui)
+}
+
+/// How many knob lines fit in a plate `height` tall (under its top row).
 fn lines_fit(ui: &Ui, height: f32) -> usize {
-    ((height - widgets::plate_tag_height(ui) - 8.0) / cell_h()).floor().max(1.0) as usize
+    ((height - plate_head(ui) - 4.0) / cell(ui, height).1).floor().max(1.0) as usize
 }
 
 /// How wide a plate of `groups` is at `height`.
@@ -764,17 +853,18 @@ fn knob_plate(
 ) -> PlateEdit {
     let m = theme::m();
     ui.painter().rect_filled(area, cr(0), theme::PANEL);
-    let top = area.top() + widgets::plate_tag(ui, area, title) + 8.0;
+    widgets::plate_tag(ui, area, title);
+    let top = area.top() + plate_head(ui) + 4.0;
     let (cols, at) = plate_layout(groups, lines_fit(ui, area.height()));
     // Even columns across the plate, so a lone knob sits centred.
-    let cell = vec2(area.width() / cols.max(1) as f32, cell_h());
+    let (d, cell_h, with_value) = cell(ui, area.height());
+    let cell = vec2(area.width() / cols.max(1) as f32, cell_h);
     let mut edit = PlateEdit { checkpoint: false, change: None };
     for (k, &info) in knobs.iter().enumerate() {
         let (col, line) = at[k];
         let r = Rect::from_min_size(pos2(area.left() + col as f32 * cell.x, top + line as f32 * cell.y), cell);
         let mut v = vals[k];
-        let knob =
-            Rect::from_center_size(pos2(r.center().x, r.top() + m.knob_large * 0.5), vec2(m.knob_large, m.knob_large));
+        let knob = Rect::from_center_size(pos2(r.center().x, r.top() + d * 0.5), vec2(d, d));
         let resp = widgets::knob_at(ui, ui.id().with((salt, k)), knob, &mut v, info, color);
         // Same rule as `rack::tracked`: one undo step per grab, or per click/wheel change.
         edit.checkpoint |= resp.drag_started() || (resp.changed() && !resp.dragged());
@@ -790,9 +880,11 @@ fn knob_plate(
             FontId::proportional(m.text_small),
             theme::TEXT,
         );
-        let value = info.format(v);
-        let at = pos2(r.center().x, y + m.text_small + 2.0);
-        painter.text(at, Align2::CENTER_TOP, value, FontId::proportional(m.text_small), theme::TEXT_DIM);
+        if with_value {
+            let value = info.format(v);
+            let at = pos2(r.center().x, y + m.text_small + 2.0);
+            painter.text(at, Align2::CENTER_TOP, value, FontId::proportional(m.text_small), theme::TEXT_DIM);
+        }
     }
     edit
 }
@@ -826,17 +918,15 @@ mod tests {
     #[test]
     fn plates_widen_instead_of_losing_knobs() {
         let groups: &[&[usize]] = &[&[0], &[1, 2], &[3, 4]];
-        // Room for three lines: one column of groups, two cells wide.
-        let (cols, at) = super::plate_layout(groups, 3);
-        assert_eq!(cols, 2);
-        assert_eq!(at, vec![(0, 0), (0, 1), (1, 1), (0, 2), (1, 2)]);
-        // One line: three groups side by side, each fade beside its curve, no hole after Gain.
+        // Two lines or more: Gain, then each fade over its curve, three columns.
+        for lines in [2, 3] {
+            let (cols, at) = super::plate_layout(groups, lines);
+            assert_eq!(cols, 3);
+            assert_eq!(at, vec![(0, 0), (1, 0), (1, 1), (2, 0), (2, 1)]);
+        }
+        // One line: all five in a row, each fade beside its curve.
         let (cols, at) = super::plate_layout(groups, 1);
         assert_eq!(cols, 5);
         assert_eq!(at, vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]);
-        // Two lines: Gain over the fade-in, the fade-out in a second column.
-        let (cols, at) = super::plate_layout(groups, 2);
-        assert_eq!(cols, 4);
-        assert_eq!(at, vec![(0, 0), (0, 1), (1, 1), (2, 0), (3, 0)]);
     }
 }

@@ -1027,6 +1027,12 @@ pub fn bare_button_tall(ui: &mut Ui, text: &str, h: f32, on_lcd: bool, hint: &st
 /// A button sized to its legend: square for an icon, the text plus room
 /// for words. `lit`: it is on (shown in that light).
 pub fn button(ui: &mut Ui, legend: Legend, lit: Option<theme::Light>, hint: &str) -> Response {
+    let size = button_size(ui, legend);
+    button_sized(ui, size, legend, lit, hint)
+}
+
+/// The size [`button`] gives a legend (for placing one with `button_at`).
+pub fn button_size(ui: &Ui, legend: Legend) -> egui::Vec2 {
     let m = theme::m();
     let w = match legend {
         Legend::Icon(_) => m.control_h,
@@ -1035,7 +1041,7 @@ pub fn button(ui: &mut Ui, legend: Legend, lit: Option<theme::Light>, hint: &str
             (text_w + m.control_h * 0.8).max(m.control_h)
         }
     };
-    button_sized(ui, vec2(w, m.control_h), legend, lit, hint)
+    vec2(w, m.control_h)
 }
 
 /// A button of an exact size (toolbar keys, a row's full width).
@@ -1830,6 +1836,32 @@ fn drop_label(
 pub fn wide_key(ui: &mut Ui, label: &str, hint: &str) -> Response {
     let m = theme::m();
     button_sized(ui, vec2(ui.available_width(), m.control_h), Legend::Text(label), None, hint)
+}
+
+/// The compact insert picker (rack rows, the audio-clip editor's header): a
+/// small well with the insert's number, a drawer of every insert by name.
+/// `none`: offer "None" too (in the drawer's last cell: plays nowhere).
+/// Returns the well's response (for undo tracking) and the choice made.
+pub fn insert_picker(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash,
+    size: egui::Vec2,
+    names: &[String],
+    chosen: Option<usize>,
+    none: bool,
+) -> (Response, Option<Option<usize>>) {
+    let mut rows: Vec<DropRow> = names
+        .iter()
+        .enumerate()
+        .map(|(t, name)| DropRow { label: insert_label(t), icon: None, detail: name.clone(), ..Default::default() })
+        .collect();
+    if none {
+        rows.push(DropRow { label: "–".into(), icon: None, detail: "None".into(), ..Default::default() });
+    }
+    let at = chosen.unwrap_or(names.len()).min(rows.len().saturating_sub(1));
+    let (r, picked) = dropdown_compact(ui, id_salt, size, &rows, at, 200.0);
+    let picked = picked.filter(|&i| i != at).map(|i| (i < names.len()).then_some(i));
+    (r, picked)
 }
 
 /// How a mixer insert is written in a number well: M for the master.
