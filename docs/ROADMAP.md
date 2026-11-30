@@ -56,8 +56,8 @@ Editing dialogue and sound effects for an animation, end to end.
       destructive Editor becomes a third tab on the same view), ■ stops a
       take. Left: the plates laid out with `flex` instead of by hand (the
       Recorder's `y += row`, the knob grid; Reverse falls off at normal
-      heights), "Wait for sound" 15 px short. Next for the same view: the
-      Sampler's sound panel (its zoom is on the Sampler's list).
+      heights), "Wait for sound" 15 px short. The Sampler gets its own pass
+      later: it may become a built-in with a dedicated view (Rhodexa, 2026-11-30).
 - [ ] **Recorder: system audio** (what the computer plays: a video, a call),
       which matters more than the microphone. Then hearing the input live
       through the chosen insert while recording.
@@ -152,6 +152,9 @@ over half their budget, so the margin is thin.
 - [ ] Tempo automation; time signatures other than 4/4.
 - [ ] Stem export as fast as one render (today every stem runs every instrument).
 - [ ] Docs for writing Lyra/CLAP plugins.
+- [ ] A drawing library plugins can ask the host for (a waveform view, a
+      ruler…) in `lyra-kit`, instead of "plugins can't use the views": they
+      request the pieces they need (Rhodexa, 2026-11-30; a topic of its own).
 
 ### Sound
 
