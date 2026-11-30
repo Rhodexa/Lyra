@@ -131,11 +131,10 @@ Octavia is a third of Dawnbreaker's time, a reverb per insert another fifth.
 - [ ] A real-time priority for the audio thread (through rtkit, like other
       Linux audio apps): today it's a normal thread that anything can delay.
 - [ ] Find the hot spots inside the plugins with a sampling profiler and make
-      them cheaper. Done: the engine's note search and the Reverb (a2930bc,
-      ~15% less CPU). Next: Octavia (a third of Dawnbreaker), Chrysalis's
-      oscillators.
-- [ ] Octavia allocates on the audio thread now and then (8 and 6 times in a
-      song): the audio thread must never allocate.
+      them cheaper. Done: the engine's note search and the Reverb (a2930bc),
+      then Octavia (37acfdf): about 25% less CPU in all for Dawnbreaker and
+      Muffins. Next: Chrysalis's oscillators.
+- [x] Octavia allocated on the audio thread (her double stops' planning): no longer (37acfdf); `lyra --profile song --trace-allocs` says where any allocation comes from.
 - [ ] Instruments in parallel: channels are independent until the mixer, and
       the engine uses one core of sixteen.
 - [ ] Sends (in "Audio for pictures") also save CPU: one reverb instead of one per insert.
