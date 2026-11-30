@@ -1385,7 +1385,6 @@ pub fn slider(
 /// The checkbox (catalog-next, settled: C2): a sunken box, backlit with a dark
 /// tick when on; the label in Roboto beside it; the whole row (box and label,
 /// S tall) is the target. Returns the response (`changed()` when flipped).
-#[allow(dead_code)] // settled in the catalog; the View menu became toggle rows
 pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let h = theme::m().control_h;
     let g = ui.fonts(|f| f.layout_no_wrap(label.to_string(), theme::read(13.0), theme::INK));

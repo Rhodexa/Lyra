@@ -109,8 +109,6 @@ pub struct AudioEditor {
     tape_view: WaveView,
     /// Which tab shows: the clip, or the scratch tape (Recorder).
     pub tab: AudioTab,
-    /// Reverse was pressed on this clip (the strip asks; `show` does it).
-    flip: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -330,7 +328,8 @@ impl AudioEditor {
         let m = theme::m();
         ui.painter().rect_filled(r, cr(0), theme::PANEL);
         let inner = r.shrink((r.height() - b) * 0.5);
-        let [rec_r, play_r, stop_r, info_r] = flex::row(inner, [Px(b), Px(b), Px(b), Grow(1.0)], 4.0);
+        // What it is and does on the left; ▶ ■ ● at the right.
+        let [info_r, play_r, stop_r, rec_r] = flex::row(inner, [Grow(1.0), Px(b), Px(b), Px(b)], 4.0);
         let recorder = self.tab == AudioTab::Recorder;
         let (state, secs) = {
             let s = rec.shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -375,19 +374,6 @@ impl AudioEditor {
             out.push(Action::StopListening);
             rec.shared.lock().unwrap_or_else(|e| e.into_inner()).pause(); // a take in progress stops too
         }
-        // The clip's direction (on the Clip tab), at the strip's right.
-        let clip = current(p, st).and_then(|i| context_clip(p, st, p.audio[i].id));
-        if let (false, Some(ci)) = (recorder, clip) {
-            let legend = widgets::Legend::Text("Reverse");
-            let size = widgets::button_size(ui, legend);
-            let at = Rect::from_min_size(pos2(info_r.right() - size.x, info_r.center().y - size.y * 0.5), size);
-            let on = p.clips[ci].reverse;
-            let hint = "Play this clip's window backwards";
-            if widgets::button_at(ui, at, ui.id().with("reverse"), legend, on.then_some(theme::L_MINT), hint).clicked()
-            {
-                self.flip = Some(ci);
-            }
-        }
         // The tape's length and what it's doing (on the Recorder).
         if recorder {
             let status = match state {
@@ -397,7 +383,7 @@ impl AudioEditor {
                 crate::recorder::State::Stopped => "empty",
             };
             let ink = if running { theme::ROSE } else { theme::TEXT_DIM };
-            let at = info_r.left_center() + vec2(8.0, 0.0);
+            let at = info_r.left_center() + vec2(2.0, 0.0);
             let text = format!("{}  {status}", crate::recorder::clock(secs));
             ui.painter_at(info_r).text(at, Align2::LEFT_CENTER, text, FontId::monospace(m.text_small + 1.0), ink);
             if running {
@@ -450,10 +436,6 @@ impl AudioEditor {
             self.tab = if t == 0 { AudioTab::Clip } else { AudioTab::Recorder };
         }
         self.strip(ui, strip_r, key, p, st, rec, out);
-        if let Some(ci) = self.flip.take() {
-            h.checkpoint(p);
-            p.clips[ci].reverse = !p.clips[ci].reverse;
-        }
         let what = match self.tab {
             AudioTab::Recorder => Some(Listening::Tape),
             AudioTab::Clip => current(p, st).map(|i| Listening::Clip(p.audio[i].id)),
@@ -542,6 +524,17 @@ impl AudioEditor {
             }
             if let Some((i, v)) = k.change {
                 set_level(&mut p.clips[ci], i, v);
+            }
+            // In the plate's top row, opposite its tag: play the window backwards.
+            let top = pos2(rect.right() - 8.0, rect.top() + plate_head(ui));
+            let head = Rect::from_min_max(rect.min, top);
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            let mut row = ui.new_child(egui::UiBuilder::new().id_salt("reverse").max_rect(head).layout(layout));
+            let mut on = p.clips[ci].reverse;
+            let r = widgets::checkbox(&mut row, &mut on, "Reverse").hint("Play this clip's window backwards");
+            if r.changed() {
+                h.checkpoint(p);
+                p.clips[ci].reverse = on;
             }
         } else {
             ui.painter().rect_filled(rect, cr(0), theme::PANEL);
@@ -822,9 +815,9 @@ fn plate_layout(groups: &[&[usize]], lines_fit: usize) -> (usize, Vec<(usize, us
     (x, at)
 }
 
-/// A plate's top row: its tag.
+/// A plate's top row: its tag, and a checkbox's height opposite it.
 fn plate_head(ui: &Ui) -> f32 {
-    widgets::plate_tag_height(ui)
+    widgets::plate_tag_height(ui).max(theme::m().control_h)
 }
 
 /// How many knob lines fit in a plate `height` tall (under its top row).
