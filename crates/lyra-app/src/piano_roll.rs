@@ -1224,6 +1224,7 @@ impl PianoRoll {
             painter.hline(g.x_range(), y + v.row_h, stroke(1.0, line));
         }
 
+        crate::timeline::shade_bars(painter, g, |t| v.x(t));
         // Vertical lines: steps faint, beats stronger, bars strongest — all dark.
         let first = (v.scroll_x / TICKS_PER_STEP as f32).floor().max(0.0) as u32;
         let last = (v.tick(g.right()) / TICKS_PER_STEP as f32).ceil() as u32;

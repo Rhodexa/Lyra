@@ -628,6 +628,29 @@ pub fn paint_loop(painter: &Painter, v: &TimeView, ruler: Rect, grid: Rect, (a, 
     }
 }
 
+/// Every other bar a shade darker (very subtle), so the eye finds the bars
+/// without counting lines. `x` maps a tick to the screen; drawn under the
+/// grid lines and over the rows.
+pub fn shade_bars(painter: &Painter, grid: Rect, x: impl Fn(f32) -> f32) {
+    let bar = TICKS_PER_BAR as f32;
+    let (lo, hi) = (grid.left(), grid.right());
+    // Find the first bar on screen from x itself, so any view works.
+    let px_per_bar = x(bar) - x(0.0);
+    if px_per_bar < 4.0 {
+        return; // zoomed far out the bands would only flicker
+    }
+    let first = ((lo - x(0.0)) / px_per_bar).floor().max(0.0) as u32;
+    for b in (first..).take_while(|&b| x(b as f32 * bar) < hi) {
+        if b % 2 == 1 {
+            let band = Rect::from_x_y_ranges(x(b as f32 * bar).max(lo)..=x((b + 1) as f32 * bar).min(hi), grid.y_range());
+            painter.rect_filled(band, cr(0), egui::Color32::from_black_alpha(BAR_SHADE));
+        }
+    }
+}
+
+/// How much darker every other bar is.
+const BAR_SHADE: u8 = 14;
+
 /// A faint line where the mouse is, down the ruler and the grid, so you can
 /// see what lines up before you click.
 pub fn paint_cursor(painter: &Painter, x: f32, ruler: Rect, grid: Rect) {
@@ -635,7 +658,7 @@ pub fn paint_cursor(painter: &Painter, x: f32, ruler: Rect, grid: Rect) {
         painter.vline(
             x,
             egui::Rangef::new(ruler.top(), grid.bottom()),
-            stroke(1.0, egui::Color32::from_white_alpha(28)),
+            stroke(1.0, egui::Color32::from_white_alpha(12)),
         );
     }
 }

@@ -1209,6 +1209,7 @@ impl Playlist {
             }
             painter.hline(g.x_range(), y + v.track_h, stroke(1.0, theme::LINE.gamma_multiply(0.6)));
         }
+        timeline::shade_bars(painter, g, |t| v.x(t));
         // Beats faint (when there's room), bars stronger, every 4 bars strongest — all dark.
         let first = (v.time.scroll / BEAT as f32).floor().max(0.0) as u32;
         let last = (v.tick(g.right()) / BEAT as f32).ceil() as u32;

@@ -427,6 +427,7 @@ impl AutomationEditor {
                 egui::Color32::from_black_alpha(70),
             );
         }
+        crate::timeline::shade_bars(&painter, grid, |t| v.x(t));
         // Beat and bar lines; the 0, ½ and 1 levels.
         let beat = TICKS_PER_STEP * 4;
         let first = (v.tick(grid.left()) / beat as f32).floor().max(0.0) as u32;
