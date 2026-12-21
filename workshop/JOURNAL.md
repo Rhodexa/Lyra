@@ -16,18 +16,19 @@ no marks would default to not urgent or 'coding teams judges'
 - [ ] Sampler: next, loop points and zooming in on the start (giving it a sound and trimming the start are done, 2026-11-29)
 - [ ] ! Tooltip flashes when the library is playing a preview
   *(2026-11-29: not reproduced with scripted input. Rhodexa saw it at the very bottom of the library, at low opacity, while a preview played; maybe not the tooltip. Deferred until seen again.)*
-- [ ] Tap BPM
 - [ ] ~ Slide any subsequent or prequent arrangement fordwards or backwards easily for splicing arrangements.
 - [ ] ~ Reset native knobs to default positions
+  *(2026-12-21, Claude: every knob I found already resets on double-click: Lyra's (rack, toolbar, mixer) and the plugin editors' (Fluttersine, Chrysalis, Octavia). Which knob didn't, or did you mean a different way to reset (e.g. a right-click, or all of a plugin's knobs at once)?)*
 - [ ] Bug? Piano roll no longer renders ghost notes
+  *(2026-12-21, Claude: they draw for me, from the same pattern (dim bars in other channels' colours; View menu → "Show other channels"). Were you expecting notes from other patterns playing at the same time in the song? Those never showed: a pattern only knows its own notes.)*
 
 ## Wishes
 *Things you wish Lyra did.*
 - [ ] *(from chat, 2026-11-23, later)* Sit down and make reaching both areas (top and bottom) and their editors easy, now that the toolbar only opens panels.
-- [ ] Mouse pointer vertical bar could be much dimmer/transparent
-- [ ] Alternate darkness (very subtle) each measure
 - [ ] Support other combinations besides 4/4
 - [ ] Reference metronome (soft beeps?) 
+- [ ] ~ Find BPM?
+- [ ] Switch for System Audio as recording source
 
 ## Questions for Claude
 

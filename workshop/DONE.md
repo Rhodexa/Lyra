@@ -3,6 +3,12 @@
 Everything finished from JOURNAL.md, with the commit that did it, newest
 first. Moved out of the journal (2026-11-25) so it stays short.
 
+**Journal round (2026-12-21)**
+- [x] *(Rhodexa)* Bug - Changing tempo slides clips back/forward changing their play window start. Play window should remain on the _clip's_ position rather than in playback ticks. *→ an audio clip's window start is now in seconds (`Clip::from`), so a new tempo leaves it on the same sound; pattern and automation clips still follow the tempo. Your four songs with trimmed audio (Muffins, demo, glider2, Dialogue Test) were converted by `workshop/scripts/audio-offset-to-seconds.py`; the old files sit next to them as `.before-seconds` (ffff7af).*
+- [x] *(Rhodexa)* Tap BPM *→ a TAP key beside the BPM display: from the second tap on, the tempo follows your last eight taps; a 2 s pause starts over; a run of taps is one undo step (096f446).*
+- [x] *(Rhodexa)* Mouse pointer vertical bar could be much dimmer/transparent *→ less than half as bright (3ec8fff).*
+- [x] *(Rhodexa)* Alternate darkness (very subtle) each measure *→ every other bar a shade darker in the arrangement, piano roll and automation editor (3ec8fff).*
+
 **The Sampler, first part (2026-11-29)**
 - [x] *(Rhodexa)* ! It wasn't possible, or intuitive, to give a sampler something to sample. *→ a dragged sound says where it will land ("New sampler", "Kick becomes a sampler", "plays this instead") and the rack lights up (796594b); right-click a sound: New sampler (796594b); the sampler's window shows its sound, or "Drop a sound here", and takes a dropped one (f202b3c).*
 - [x] *(Rhodexa)* Trim the start for percussion correction, like the audio editor. *→ the gold handle on the sampler's waveform is its Start: drag it (f202b3c).*
