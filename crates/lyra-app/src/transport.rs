@@ -100,6 +100,7 @@ pub fn show(
             if tracked(&r, h, p) {
                 p.bpm = bpm;
             }
+            tap_key(ui, vec2(tk * 1.3, tk), p, h);
             let mut swing = p.swing;
             if tracked(&widgets::knob(ui, &mut swing, &SWING, big, theme::LAVENDER), h, p) {
                 p.swing = swing;
@@ -184,5 +185,56 @@ fn file_menu(ui: &mut Ui, resp: &egui::Response, actions: &mut Vec<Action>) {
     let rows: Vec<_> = items.iter().map(|(l, k, _)| widgets::DropRow::action(*l, *k)).collect();
     if let Some(i) = widgets::menu_drawer(ui, resp, "file", 330.0, &rows) {
         actions.push(items[i].2);
+    }
+}
+
+/// Tap tempo: a key you tap on the beat. From the second tap on it sets the
+/// tempo from the last few taps; a pause of `TAP_RESET` seconds starts over.
+/// A run of taps is one undo step.
+fn tap_key(ui: &mut Ui, size: egui::Vec2, p: &mut Project, h: &mut History) {
+    let id = ui.id().with("tap-tempo");
+    let resp = widgets::button_sized(ui, size, Legend::Text("TAP"), None, "Tap tempo: tap on the beat");
+    if !resp.clicked() {
+        return;
+    }
+    let now = ui.input(|i| i.time);
+    let mut taps: Vec<f64> = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
+    if taps.last().is_none_or(|&t| now - t > TAP_RESET) {
+        taps.clear();
+        h.checkpoint(p); // before the run's first change
+    }
+    taps.push(now);
+    if taps.len() > TAP_KEEP {
+        taps.remove(0);
+    }
+    if let Some(bpm) = tap_tempo(&taps) {
+        p.bpm = bpm;
+    }
+    ui.data_mut(|d| d.insert_temp(id, taps));
+}
+
+const TAP_RESET: f64 = 2.0;
+/// Taps averaged: enough to steady a shaky hand, few enough to follow a change.
+const TAP_KEEP: usize = 8;
+
+/// The tempo of taps at these times (seconds, oldest first): whole BPM, in the BPM display's range.
+fn tap_tempo(taps: &[f64]) -> Option<f64> {
+    let (first, last) = (taps.first()?, taps.last()?);
+    let beats = (taps.len() - 1) as f64;
+    (beats > 0.0 && last > first).then(|| (60.0 * beats / (last - first)).round().clamp(40.0, 300.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tap_tempo;
+
+    #[test]
+    fn taps_average_into_a_whole_tempo() {
+        assert_eq!(tap_tempo(&[]), None);
+        assert_eq!(tap_tempo(&[3.0]), None, "one tap is no tempo yet");
+        assert_eq!(tap_tempo(&[0.0, 0.5]), Some(120.0));
+        // A shaky hand around 0.458 s (131 BPM) averages out.
+        assert_eq!(tap_tempo(&[0.0, 0.47, 0.91, 1.38, 1.832]), Some(131.0));
+        assert_eq!(tap_tempo(&[0.0, 0.1]), Some(300.0), "kept in the display's range");
     }
 }
