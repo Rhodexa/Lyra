@@ -353,9 +353,11 @@ pub struct Automation {
 ///   plays from `offset` ticks in (so a clip can start mid-pattern), and a
 ///   clip longer than the pattern repeats it (stretch a 2-bar beat across
 ///   16 bars). See [`Clip::pattern_notes`].
-/// * An **audio** clip is a window onto its audio: it plays from `offset`
-///   ticks in, for `len` ticks. Dragging its left edge moves both `start` and
-///   `offset`, so the sound stays in place. Its gain and fades are its own.
+/// * An **audio** clip is a window onto its audio: it plays from `from`
+///   seconds in, for `len` ticks. Dragging its left edge moves both `start` and
+///   `from`, so the sound stays in place. `from` is in seconds, not ticks, so
+///   a tempo change leaves the window on the same sound. Its gain and fades
+///   are its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "ClipFile", into = "ClipFile")]
 pub struct Clip {
@@ -367,8 +369,12 @@ pub struct Clip {
     /// Song position and length, in ticks.
     pub start: u32,
     pub len: u32,
-    /// Ticks into the source where this clip begins (audio clips).
+    /// Ticks into the source where this clip begins (pattern and automation
+    /// clips; they follow the tempo).
     pub offset: u32,
+    /// Seconds into the audio (past its trim start) where this clip begins
+    /// (audio clips; the sound doesn't follow the tempo).
+    pub from: f64,
     /// This clip's own gain (dB) and fades, at its own edges (audio clips).
     pub gain: f32,
     pub fade_in: Fade,
@@ -390,6 +396,7 @@ impl Clip {
             start,
             len,
             offset: 0,
+            from: 0.0,
             gain: 0.0,
             fade_in: Fade::default(),
             fade_out: Fade::default(),
@@ -482,6 +489,8 @@ struct ClipFile {
     #[serde(default, skip_serializing_if = "is_zero")]
     offset: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
+    from: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
     gain: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     fade_in: Fade,
@@ -505,6 +514,7 @@ impl From<ClipFile> for Clip {
             start: f.start,
             len: f.len,
             offset: f.offset,
+            from: f.from,
             gain: f.gain,
             fade_in: f.fade_in,
             fade_out: f.fade_out,
@@ -523,6 +533,7 @@ impl From<Clip> for ClipFile {
             start: c.start,
             len: c.len,
             offset: c.offset,
+            from: c.from,
             gain: c.gain,
             fade_in: c.fade_in,
             fade_out: c.fade_out,

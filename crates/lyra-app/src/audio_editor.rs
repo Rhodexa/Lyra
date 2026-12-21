@@ -93,10 +93,10 @@ enum Drag {
         orig: f32,
         anchor_y: f32,
     },
-    /// The clip's window: slides its offset.
+    /// The clip's window: slides where in the audio it starts.
     Slide {
         clip: usize,
-        orig: u32,
+        orig: f64,
         anchor_x: f32,
     },
     Seek,
@@ -184,7 +184,7 @@ impl Frame {
     fn new(v: &View, p: &Project, clip: usize, a: &lyra_model::Audio) -> Self {
         let c = &p.clips[clip];
         let spt = p.seconds_per_tick();
-        let from = a.start + c.offset as f64 * spt;
+        let from = a.start + c.from;
         let room = crate::playlist::audio_room(p, c).unwrap_or(c.len);
         let to = from + c.len.min(room) as f64 * spt;
         let rect = Rect::from_min_max(pos2(v.x(from), v.wave.top() + 1.0), pos2(v.x(to), v.wave.bottom() - 1.0));
@@ -611,7 +611,7 @@ impl AudioEditor {
                             Drag::Tension { clip: ci, end, orig: fade(end).map_or(0.0, |f| f.tension), anchor_y: pos.y }
                         }
                         (Hover::Window, Some(ci)) => {
-                            Drag::Slide { clip: ci, orig: p.clips[ci].offset, anchor_x: pos.x }
+                            Drag::Slide { clip: ci, orig: p.clips[ci].from, anchor_x: pos.x }
                         }
                         _ => Drag::None,
                     };
@@ -661,10 +661,10 @@ impl AudioEditor {
                     Drag::Slide { clip, orig, anchor_x } => {
                         // Slide the window: the clip stays put on the playlist and
                         // plays another part of the audio (within the trim).
-                        let c_len = p.clips[*clip].len as i64;
-                        let max = ((p.audio[ai].length() / spt).floor() as i64 - c_len).max(0);
-                        let d = ((pos.x - *anchor_x) as f64 / pps / spt).round() as i64;
-                        p.clips[*clip].offset = (*orig as i64 + d).clamp(0, max) as u32;
+                        let c_len = p.clips[*clip].len as f64 * spt;
+                        let max = (p.audio[ai].length() - c_len).max(0.0);
+                        let d = (pos.x - *anchor_x) as f64 / pps;
+                        p.clips[*clip].from = (*orig + d).clamp(0.0, max);
                     }
                     Drag::Seek => {
                         if let Some(tick) = song_tick(p, id, clip, v.secs(pos.x), playhead, spt) {
@@ -908,7 +908,7 @@ fn clip_for(p: &Project, id: AudioId, playhead: Option<f64>) -> Option<&lyra_mod
 fn file_position(p: &Project, id: AudioId, playhead: f64, spt: f64) -> Option<f64> {
     let c = clip_for(p, id, Some(playhead)).filter(|c| (c.start as f64..c.end() as f64).contains(&playhead))?;
     let a = p.audio(id)?;
-    Some(a.start + (c.offset as f64 + playhead - c.start as f64) * spt)
+    Some(a.start + c.from + (playhead - c.start as f64) * spt)
 }
 
 /// The song position that plays file second `secs`: in this clip (when one
@@ -916,7 +916,7 @@ fn file_position(p: &Project, id: AudioId, playhead: f64, spt: f64) -> Option<f6
 fn song_tick(p: &Project, id: AudioId, clip: Option<usize>, secs: f64, playhead: Option<f64>, spt: f64) -> Option<f64> {
     let c = clip.map(|i| &p.clips[i]).or_else(|| clip_for(p, id, playhead))?;
     let a = p.audio(id)?;
-    let tick = c.start as f64 + (secs - a.start) / spt - c.offset as f64;
+    let tick = c.start as f64 + (secs - a.start - c.from) / spt;
     (c.start as f64..c.end() as f64).contains(&tick).then_some(tick)
 }
 

@@ -207,11 +207,10 @@ fn parts(r: Rect) -> (Rect, Rect, Rect) {
     (inner, strip, body)
 }
 
-/// Ticks of audio an audio clip has left from its offset on (None for pattern clips).
+/// Ticks of audio an audio clip has left from its window start on (None for pattern clips).
 pub fn audio_room(p: &Project, c: &Clip) -> Option<u32> {
     let a = p.audio(c.audio()?)?;
-    let ticks = (a.length() / p.seconds_per_tick()).ceil() as u32;
-    Some(ticks.saturating_sub(c.offset).max(1))
+    Some((((a.length() - c.from) / p.seconds_per_tick()).ceil() as u32).max(1))
 }
 
 /// Where an audio clip's fades are on screen.
@@ -1079,13 +1078,21 @@ impl Playlist {
                 let mut d = to.map_or(0, |t| t as i64 - lead_clip.start as i64);
                 // Every clip in the selection moves its start the same amount:
                 // not before the start of its pattern / audio, not past its own end.
+                let spt = p.seconds_per_tick();
                 for (_, c) in originals.iter() {
-                    d = d.max(-(c.offset as i64)).max(-(c.start as i64)).min(c.len as i64 - 1);
+                    let before = match c.source {
+                        Source::Audio(_) => (c.from / spt + 1e-6).floor() as i64,
+                        _ => c.offset as i64,
+                    };
+                    d = d.max(-before).max(-(c.start as i64)).min(c.len as i64 - 1);
                 }
                 for (i, c) in originals.iter() {
                     if let Some(clip) = p.clips.get_mut(*i) {
                         clip.start = (c.start as i64 + d) as u32;
-                        clip.offset = (c.offset as i64 + d) as u32;
+                        match c.source {
+                            Source::Audio(_) => clip.from = (c.from + d as f64 * spt).max(0.0),
+                            _ => clip.offset = (c.offset as i64 + d) as u32,
+                        }
                         clip.len = (c.len as i64 - d) as u32;
                     }
                 }
@@ -1119,25 +1126,23 @@ impl Playlist {
                     timeline::drag_to_grid(0.0, *anchor_tick, v.tick(pos.x), v.time.ppt, snap).unwrap_or(0.0) as i64;
                 let spt = p.seconds_per_tick();
                 for (i, c) in originals.iter() {
-                    let wanted = c.offset as i64 - d;
-                    let offset = match c.source {
+                    let wrap = |len: u32| (c.offset as i64 - d).rem_euclid(len.max(1) as i64) as u32;
+                    let mut slid = c.clone();
+                    match c.source {
+                        // Audio stops at its ends.
                         Source::Audio(id) => {
-                            // Audio stops at its ends.
-                            let total = p.audio(id).map_or(0, |a| (a.length() / spt).floor() as i64);
-                            wanted.clamp(0, (total - c.len as i64).max(0))
+                            let max = p.audio(id).map_or(0.0, |a| (a.length() - c.len as f64 * spt).max(0.0));
+                            slid.from = (c.from - d as f64 * spt).clamp(0.0, max);
                         }
+                        // A pattern repeats forever: wrap around it.
                         Source::Pattern(id) => {
-                            // A pattern repeats forever: wrap around it.
-                            let loop_len = p.pattern(id).map_or(1, |pat| (pat.play_length() * TICKS_PER_STEP).max(1));
-                            wanted.rem_euclid(loop_len as i64)
+                            slid.offset = wrap(p.pattern(id).map_or(1, |pat| pat.play_length() * TICKS_PER_STEP));
                         }
                         // So does an automation's curve.
-                        Source::Automation(id) => {
-                            wanted.rem_euclid(p.automation(id).map_or(1, |a| a.length.max(1)) as i64)
-                        }
-                    };
+                        Source::Automation(id) => slid.offset = wrap(p.automation(id).map_or(1, |a| a.length)),
+                    }
                     if let Some(clip) = p.clips.get_mut(*i) {
-                        clip.offset = offset as u32;
+                        (clip.offset, clip.from) = (slid.offset, slid.from);
                     }
                 }
             }
@@ -1429,7 +1434,8 @@ fn cut(p: &mut Project, i: usize, at: u32) {
     let rest = Clip {
         start: at,
         len: c.end() - at,
-        offset: c.offset + before,
+        offset: if audio { c.offset } else { c.offset + before },
+        from: if audio { c.from + before as f64 * p.seconds_per_tick() } else { c.from },
         fade_in: if audio { lyra_model::EDGE_FADE } else { c.fade_in },
         ..c
     };
@@ -1552,7 +1558,7 @@ fn paint_audio(
         }
         // Seconds into the file at screen-x: through the window forwards, or
         // backwards from its end when the clip is reversed.
-        let from = a.start + c.offset as f64 * spt;
+        let from = a.start + c.from;
         let span = (g.x_end - g.x0) as f64 / v.time.ppt as f64 * spt;
         let secs = |x: f32| {
             let el = (v.tick(x) - c.start as f32) as f64 * spt;

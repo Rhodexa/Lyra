@@ -377,7 +377,8 @@ fn sheet(p: &Project, title: &str) -> String {
                     if *end == c.start
                         && first.source == c.source
                         && first.len == c.len
-                        && first.offset == c.offset =>
+                        && first.offset == c.offset
+                        && first.from == c.from =>
                 {
                     *end = c.end();
                     *n += 1;
@@ -396,7 +397,13 @@ fn sheet(p: &Project, title: &str) -> String {
                     p.automations.iter().find(|a| a.id == id).map_or("?", |a| a.name.as_str())
                 ),
             };
-            let offset = if c.offset > 0 { format!(", starting {} steps in", steps(c.offset)) } else { String::new() };
+            let offset = if c.from > 0.0 {
+                format!(", starting {:.2} s in", c.from)
+            } else if c.offset > 0 {
+                format!(", starting {} steps in", steps(c.offset))
+            } else {
+                String::new()
+            };
             let times = if count > 1 { format!(" ×{count} back to back") } else { String::new() };
             let _ = writeln!(s, "  - {}–{}: {what}{offset}{times}", span_start(c.start), span_end(end));
         }

@@ -300,7 +300,6 @@ pub fn compile_song(p: &Project) -> Sequence {
 /// Every audio clip on the playlist as a region the engine plays. Samples
 /// load here (once each) if they haven't yet.
 pub fn compile_audio(p: &Project, samples: &mut Samples) -> AudioLane {
-    let spt = p.seconds_per_tick();
     let mut regions = Vec::new();
     for clip in &p.clips {
         let Some(track) = p.tracks.get(clip.track) else { continue };
@@ -315,7 +314,7 @@ pub fn compile_audio(p: &Project, samples: &mut Samples) -> AudioLane {
         regions.push(AudioRegion {
             start: clip.start as f64,
             end: clip.end() as f64,
-            from: a.start + clip.offset as f64 * spt,
+            from: a.start + clip.from,
             trim: (a.start, a.end.min(data.seconds() as f64)),
             // The source's gain and the clip's own, together.
             // The audio clip's volume (its rack fader) and the placed clip's own gain.
@@ -406,7 +405,7 @@ mod tests {
         p.audio[a].volume = 0.5;
         let id = p.audio[a].id;
         let mut c = Clip::of_audio(id, 2, TICKS_PER_BAR, 48);
-        c.offset = 19; // a tenth of a second in
+        c.from = 0.1; // a tenth of a second in
         c.gain = -6.0; // the clip's own gain adds to the source's
         p.clips.push(c);
         p.clips.push(Clip::of_audio(id, 3, 0, 48));
@@ -416,10 +415,16 @@ mod tests {
         assert_eq!(lane.regions.len(), 1, "the muted track's clip is skipped");
         let r = &lane.regions[0];
         assert_eq!((r.start, r.end, r.track), (TICKS_PER_BAR as f64, (TICKS_PER_BAR + 48) as f64, 5));
-        assert!((r.from - 19.0 / 192.0).abs() < 1e-9);
+        assert!((r.from - 0.1).abs() < 1e-9);
         assert!((r.gain - 0.251).abs() < 0.01, "half, then -6 dB, got {}", r.gain);
         assert!(r.trim.1 <= 0.3);
         assert_eq!(r.fade_in, (0.005, 0.0), "new clips fade 5 ms at each end");
+        // A new tempo moves the clip's place in the song with the bars, but
+        // its window stays on the same sound (journal, 2026-12).
+        p.bpm = 90.0;
+        let r = &compile_audio(&p, &mut Samples::default()).regions[0];
+        assert_eq!(r.start, TICKS_PER_BAR as f64);
+        assert!((r.from - 0.1).abs() < 1e-9, "the window moved to {} s", r.from);
         // Sent nowhere (a guide you only look at): it doesn't play in the song.
         p.audio[a].mixer = None;
         assert!(compile_audio(&p, &mut Samples::default()).regions.is_empty());

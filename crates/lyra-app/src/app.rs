@@ -705,7 +705,7 @@ impl LyraApp {
         let (from, to, gain) = match clip {
             Some(c) => {
                 let c = &self.project.clips[c];
-                let from = a.start + c.offset as f64 * spt;
+                let from = a.start + c.from;
                 ((from), (from + c.len as f64 * spt).min(a.end), a.volume * lyra_plugin::db_to_gain(c.gain))
             }
             None => (a.start, a.end, a.volume),

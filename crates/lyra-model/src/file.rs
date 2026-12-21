@@ -54,7 +54,7 @@ mod tests {
         p.audio[a].volume = 0.7;
         p.audio[a].pan = -0.3;
         let mut cl = Clip::of_audio(p.audio[a].id, 3, 0, 100);
-        cl.offset = 12;
+        cl.from = 0.25;
         cl.gain = -3.5;
         cl.fade_in = crate::Fade { len: 0.1, tension: 0.3 };
         p.clips.push(cl);
