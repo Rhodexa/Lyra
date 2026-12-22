@@ -586,3 +586,66 @@ fn random_styles_step_and_glide() {
         }
     }
 }
+
+/// A plain sine at the note, nothing else (so its pitch can be read from
+/// its zero crossings), plus `more`.
+fn sine_voice(more: &[(usize, f32)]) -> Chrysalis {
+    let mut v = vec![(p::osc(0, p::POS), 0.0), (p::osc(0, p::UNISON), 0.0), (p::osc(0, p::RAND), 0.0)];
+    v.extend_from_slice(more);
+    with(&v)
+}
+
+/// Pitch in cents from `hz`, one reading per rising zero crossing: (time s, cents).
+fn cents_track(x: &[f32], hz: f32) -> Vec<(f32, f32)> {
+    let ups: Vec<f32> = (1..x.len())
+        .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+        .map(|i| (i - 1) as f32 + x[i - 1] / (x[i - 1] - x[i]))
+        .collect();
+    ups.windows(2).map(|w| (w[1] / SR, 1200.0 * (SR / (w[1] - w[0]) / hz).log2())).collect()
+}
+
+#[test]
+fn vibrato_starts_straight_blooms_and_stays_centred() {
+    let mut c = sine_voice(&[(p::VIB_DEPTH, 40.0), (p::VIB_RATE, 5.0), (p::VIB_BLOOM, 0.5), (p::VIB_DRIFT, 0.0)]);
+    let (l, _) = render(&mut c, &[on(69)], 2.5);
+    let t = cents_track(&l, 440.0);
+    let span = |a: f32, b: f32| t.iter().filter(|(s, _)| (a..b).contains(s)).map(|x| x.1).collect::<Vec<f32>>();
+    let early = span(0.02, 0.1);
+    assert!(early.iter().all(|c| c.abs() < 4.0), "straight at first: {early:?}");
+    let late = span(1.0, 2.4);
+    let (lo, hi) = late.iter().fold((f32::MAX, f32::MIN), |(a, b), &c| (a.min(c), b.max(c)));
+    let mean = late.iter().sum::<f32>() / late.len() as f32;
+    assert!((36.0..44.0).contains(&hi) && (-44.0..-36.0).contains(&lo), "±40 cents: {lo:.1} … {hi:.1}");
+    assert!(mean.abs() < 2.0, "centred on the note: mean {mean:.2} cents");
+}
+
+#[test]
+fn vibrato_drift_wanders_but_stays_centred() {
+    let mut c = sine_voice(&[(p::VIB_DEPTH, 30.0), (p::VIB_BLOOM, 0.0), (p::VIB_DRIFT, 1.0)]);
+    let (l, _) = render(&mut c, &[on(69)], 4.0);
+    let t: Vec<f32> = cents_track(&l, 440.0).into_iter().filter(|x| x.0 > 0.2).map(|x| x.1).collect();
+    let mean = t.iter().sum::<f32>() / t.len() as f32;
+    assert!(mean.abs() < 3.0, "mean {mean:.2} cents");
+    assert!(t.iter().all(|c| c.abs() < 30.0 * 1.4), "never far past its depth");
+}
+
+#[test]
+fn the_vibrato_expression_brings_vibrato_to_a_plain_patch() {
+    let mut c = sine_voice(&[]);
+    let (l, _) = render(&mut c, &[on(69)], 0.3);
+    let still = cents_track(&l, 440.0).iter().fold(0.0f32, |m, x| m.max(x.1.abs()));
+    assert!(still < 1.0, "no vibrato of its own ({still})");
+    let ev = TimedEvent {
+        offset: 0,
+        event: Event::NoteExpression {
+            id: lyra_plugin::NO_ID,
+            key: 69,
+            expression: lyra_plugin::Expression::Vibrato,
+            value: 1.0,
+        },
+    };
+    render(&mut c, &[ev], 0.2);
+    let (l, _) = render(&mut c, &[], 1.0);
+    let wobble = cents_track(&l, 440.0).iter().fold(0.0f32, |m, x| m.max(x.1.abs()));
+    assert!(wobble > 25.0, "the expression wobbles it ({wobble:.1} cents)");
+}

@@ -3,9 +3,9 @@
 //! about a minute. Every sound is a factory preset (instrument and effect)
 //! with at most its level changed, so what you hear is what the menus give.
 //!
-//! * Intro: chip arps (one key per chord, the patch plays the chord), a toy piano.
+//! * Intro: chip arps written as 16th notes, a toy piano.
 //! * Build: gated chords, a chip snare roll, the power-up.
-//! * Drop A: funk wah bass, the boing lead, plinks; tape stops on the bass.
+//! * Drop A: funk wah bass, the boing lead, plinks, octaves; tape stops on the bass.
 //! * Drop B: the triplet talker, the scoop saw, steel drum, screech, lasers,
 //!   the dive bomb; the lead rolls up at every 4th bar.
 //! * Outro: the sung last note over an OPL choir, the downlifter.
@@ -98,18 +98,31 @@ fn stabs(bars: u32, steps: &[u32], len: u32, center: i32, vel: f32) -> Vec<Note>
     v
 }
 
-/// The chip arps: one held key per half bar on the minor or the major patch.
-fn arps(bars: u32, center: i32) -> (Vec<Note>, Vec<Note>) {
-    let (mut minor, mut major) = (Vec::new(), Vec::new());
+/// The chip arps, played as notes: the chord's tones up and over the top
+/// on every 16th, the way a tracker would write them.
+fn arps(bars: u32, center: i32) -> Vec<Note> {
+    let mut v = Vec::new();
     for b in 0..bars {
-        let (root, _, is_major) = PROG[b as usize % 4];
-        let key = center - 6 + (root - (center - 6)).rem_euclid(12);
-        let to = if is_major { &mut major } else { &mut minor };
-        for half in 0..2 {
-            to.push(n(b * BAR + half * 8 * STEP, 8 * STEP - 3, key, 0.8));
+        let mut c = chord(b, center);
+        c.sort();
+        let run = [c[0], c[1], c[2], c[0] + 12];
+        for s in 0..16 {
+            v.push(n(b * BAR + s * STEP, STEP - 3, run[s as usize % 4], if s % 4 == 0 { 0.85 } else { 0.65 }));
         }
     }
-    (minor, major)
+    v
+}
+
+/// Roots and octaves on every 16th, under the chords.
+fn octaves(bars: u32, center: i32) -> Vec<Note> {
+    let mut v = Vec::new();
+    for b in 0..bars {
+        let root = chord(b, center)[0];
+        for s in 0..16 {
+            v.push(n(b * BAR + s * STEP, STEP - 3, root + 12 * (s as i32 % 2), 0.6));
+        }
+    }
+    v
 }
 
 /// Funk bass, glitch hop style: root, an octave pop, a slide back.
@@ -219,8 +232,7 @@ fn build() -> Project {
     let open = add("Open hat", "lyra.hihat", "Open sizzle", 0.4);
     let chip_snare = add("Chip snare", FM, "Chip Snare", 1.4);
     let chip_hat = add("Chip hat", "lyra.hihat", "Chip noise hat", 0.45);
-    let arp_min = add("Arp minor", CH, "Chip · Arp minor", 0.55);
-    let arp_maj = add("Arp major", CH, "Chip · Arp major", 0.55);
+    let arp = add("Chip arp", "lyra.synth", "Chip Square Pluck", 0.75);
     let toy = add("Toy piano", FM, "Toy Piano", 0.6);
     let gated = add("Gated chords", CH, "Pad · Gated chords", 0.6);
     let power = add("Power-up", CH, "Chip · Power-up", 0.6);
@@ -228,7 +240,7 @@ fn build() -> Project {
     let funk = add("Funk bass", CH, "Bass · Funk wah", 0.57);
     let boing = add("Boing", CH, "Lead · Boing", 0.75);
     let plink = add("Plink", CH, "Pluck · Plink", 0.9);
-    let flicker = add("Flicker", CH, "Chip · Octave flicker", 0.35);
+    let octave = add("Octaves", "lyra.synth", "Chip Square Pluck", 0.3);
     let talk = add("Talker", FM, "Triplet Talker", 1.25);
     let scoop = add("Scoop saw", CH, "Lead · Scoop saw", 0.7);
     let steel = add("Steel drum", FM, "Steel Drum", 0.8);
@@ -249,11 +261,7 @@ fn build() -> Project {
             vec![fxp("lyra.compressor", "Punchy drums"), fxp("lyra.stutter", "Triplet stammer")],
         ),
         ("Chip drums", &[chip_snare, chip_hat], vec![]),
-        (
-            "Arps",
-            &[arp_min, arp_maj],
-            vec![fxp("lyra.drive", "Chip crunch: 8 bit, 16 kHz"), fxp("lyra.delay", "Chip echo 1/8")],
-        ),
+        ("Arps", &[arp], vec![fxp("lyra.drive", "Chip crunch: 8 bit, 16 kHz"), fxp("lyra.delay", "Chip echo 1/8")]),
         ("Toy piano", &[toy], vec![fxp("lyra.chorus", "Tape wobble"), fxp("lyra.reverb", "Small room")]),
         ("Gated", &[gated], vec![fxp("lyra.reverb", "Big hall")]),
         ("Chip FX", &[power, coin, pew], vec![fxp("lyra.delay", "Chip echo 1/8")]),
@@ -272,7 +280,7 @@ fn build() -> Project {
             &[plink, steel],
             vec![fxp("lyra.delay", "Dotted 8th ping-pong"), fxp("lyra.reverb", "Bright plate")],
         ),
-        ("Flicker", &[flicker], vec![fxp("lyra.pump", "Glitch hop breath")]),
+        ("Octaves", &[octave], vec![fxp("lyra.pump", "Glitch hop breath")]),
         ("Talker", &[talk, dive], vec![fxp("lyra.eq", "Bass: cut the mud")]),
         (
             "Scoop saw",
@@ -319,8 +327,7 @@ fn build() -> Project {
     };
 
     // 1 · Intro (0–3): the arps, a toy piano, chip hats; a coin at the end.
-    let (minor, major) = arps(4, 74);
-    put(&mut p, t_high, "Arps", 0, 4, vec![(arp_min, minor), (arp_maj, major)]);
+    put(&mut p, t_high, "Arps", 0, 4, vec![(arp, arps(4, 74))]);
     put(&mut p, t_chords, "Toy chords", 0, 4, vec![(toy, stabs(4, &[0, 3, 6, 10], 2, 67, 0.7))]);
     let chip_hats: Vec<Note> =
         (0..4).flat_map(|b| (0..16).step_by(2).flat_map(move |s| hits(b, &[(s, 0.5)]))).collect();
@@ -330,8 +337,7 @@ fn build() -> Project {
     // 2 · Build (4–7): gated chords, the arps go on, a chip snare roll that
     // doubles every bar, the power-up into the drop.
     put(&mut p, t_chords, "Gated", 4, 4, vec![(gated, stabs(4, &[0], 16, 64, 0.8))]);
-    let (minor, major) = arps(4, 74);
-    put(&mut p, t_high, "Arps 2", 4, 4, vec![(arp_min, minor), (arp_maj, major)]);
+    put(&mut p, t_high, "Arps 2", 4, 4, vec![(arp, arps(4, 74))]);
     let mut roll = Vec::new();
     for b in 0..4u32 {
         let every = [4, 2, 1, 1][b as usize];
@@ -346,12 +352,12 @@ fn build() -> Project {
     put(&mut p, t_drums, "Build", 4, 4, vec![(chip_snare, roll), (kick, build_kicks)]);
     put(&mut p, t_fx, "Power-up", 7, 1, vec![(power, vec![n(0, 8 * STEP, 69, 0.9)])]);
 
-    // 3 · Drop A (8–15): funk bass, the boing lead, plinks, the flicker.
+    // 3 · Drop A (8–15): funk bass, the boing lead, plinks, the octaves.
     put(&mut p, t_drums, "Groove", 8, 8, groove(&kit, 8));
     put(&mut p, t_bass, "Funk", 8, 8, vec![(funk, funk_bass(8))]);
     put(&mut p, t_lead, "Tune A", 8, 8, vec![(boing, tune(&TUNE_A, 0, -12, 0.9))]);
     put(&mut p, t_high, "Plinks", 8, 8, vec![(plink, sparkle(8, 84, 0.7))]);
-    put(&mut p, t_chords, "Flicker", 8, 8, vec![(flicker, stabs(8, &[0, 8], 8, 64, 0.6))]);
+    put(&mut p, t_chords, "Octaves", 8, 8, vec![(octave, octaves(8, 64))]);
     put(
         &mut p,
         t_fx,

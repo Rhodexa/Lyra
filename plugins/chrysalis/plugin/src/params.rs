@@ -153,7 +153,14 @@ pub mod p {
         LFO_STYLE + l
     }
 
-    pub const COUNT: usize = LFO_STYLE + LFO_COUNT;
+    /// The vibrato: depth (cents either side), rate, how long it takes to
+    /// bloom from a straight note to full depth, and how much it wanders.
+    pub const VIB_DEPTH: usize = LFO_STYLE + LFO_COUNT;
+    pub const VIB_RATE: usize = VIB_DEPTH + 1;
+    pub const VIB_BLOOM: usize = VIB_DEPTH + 2;
+    pub const VIB_DRIFT: usize = VIB_DEPTH + 3;
+
+    pub const COUNT: usize = VIB_DEPTH + 4;
 }
 
 pub const OFF_ON: [&str; 2] = ["Off", "On"];
@@ -208,9 +215,9 @@ pub const GLIDE_MODES: [&str; 2] = ["Legato", "Always"];
 /// What a mod slot listens to. Every source is 0..1 (a slot's Bi switch
 /// centres it): LFOs as drawn, envelopes, velocity, key (C-1 … G9),
 /// random (new on every note), macros.
-pub const SOURCES: [&str; 16] = [
+pub const SOURCES: [&str; 17] = [
     "Off", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "Amp env", "Env 2", "Env 3", "Env 4", "Velocity", "Key", "Random",
-    "Macro 1", "Macro 2", "Macro 3", "Macro 4",
+    "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Vibrato",
 ];
 /// Source indices.
 pub mod src {
@@ -220,6 +227,8 @@ pub mod src {
     pub const KEY: usize = 10;
     pub const RANDOM: usize = 11;
     pub const MACRO: usize = 12;
+    /// The vibrato's wobble (centred on ½, bloomed; with Bi: −1..1).
+    pub const VIBRATO: usize = 16;
 }
 
 /// Where a slot goes, and what an amount of 1 at a full source does:
@@ -353,6 +362,10 @@ fn build() -> Vec<ParamInfo> {
     new(VOLUME, "Volume", 0.0, 2.0, 0.5, "gain", Curve::Fader);
     new(AMP_VEL, "Velocity", 0.0, 1.0, 1.0, "%", Lin);
     new(GLIDE, "Glide", 0.0, 2.0, 0.08, "s", Lin);
+    new(VIB_DEPTH, "Vibrato depth", 0.0, 100.0, 0.0, "ct", Lin);
+    new(VIB_RATE, "Vibrato rate", 2.0, 10.0, 5.5, "Hz", Exp);
+    new(VIB_BLOOM, "Vibrato bloom", 0.0, 2.0, 0.35, "s", Lin);
+    new(VIB_DRIFT, "Vibrato drift", 0.0, 1.0, 0.3, "%", Lin);
 
     // Choices.
     let mut choice = |i: usize, n: &'static str, labels: &'static [&'static str], def: u32| {
@@ -418,6 +431,7 @@ pub static GROUPS: LazyLock<Vec<ParamGroup>> = LazyLock::new(|| {
     v.push(g("Mod matrix", SLOTS, MACROS));
     v.push(g("Macros", MACROS, VOLUME));
     v.push(g("Voice", VOLUME, LFO_STYLE));
-    v.push(g("LFO styles", LFO_STYLE, COUNT));
+    v.push(g("LFO styles", LFO_STYLE, VIB_DEPTH));
+    v.push(g("Vibrato", VIB_DEPTH, COUNT));
     v
 });

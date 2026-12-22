@@ -14,10 +14,86 @@ pub const MAX_VOICES: usize = 16;
 pub const MAX_UNISON: usize = 16;
 /// Modulation, pitch and filter coefficients update every this many samples.
 pub const CR: usize = 32;
+/// Matrix sources.
+const SOURCES: usize = crate::params::SOURCES.len();
 /// Notes remembered by mono mode.
 const STACK: usize = 16;
 /// Comb delay line (a power of two): low enough for an 12 Hz comb at 48 kHz.
 const COMB: usize = 4096;
+
+// ───────────────────────────── vibrato ─────────────────────────────
+
+/// One note's vibrato: a true sine, centred on the note, that starts straight
+/// and blooms to full depth, its speed and depth wandering a little the way
+/// a singer's or a violinist's do.
+#[derive(Clone, Copy, Debug)]
+struct Vibrato {
+    /// Where in the wobble (turns).
+    ph: f32,
+    /// Seconds since the note (re)started blooming.
+    age: f32,
+    /// How bloomed (0..1), smoothed so a legato note eases out and back in.
+    amt: f32,
+    /// The note's vibrato expression (0..1), on top of the bloom.
+    expr: f32,
+    /// Drift: (rate, depth) multipliers now, where they're heading, and
+    /// seconds until the next heading.
+    drift: [f32; 2],
+    drift_to: [f32; 2],
+    drift_t: f32,
+    /// The wobble this tick, −1..1 (bloom, drift and expression included).
+    out: f32,
+}
+
+impl Default for Vibrato {
+    fn default() -> Self {
+        Vibrato { ph: 0.0, age: 0.0, amt: 0.0, expr: 0.0, drift: [1.0; 2], drift_to: [1.0; 2], drift_t: 0.0, out: 0.0 }
+    }
+}
+
+/// Seconds between drift headings, and the most they move (rate, depth).
+const DRIFT_EVERY: f32 = 0.3;
+const DRIFT_RANGE: [f32; 2] = [0.12, 0.35];
+
+impl Vibrato {
+    /// A new note. `attack`: a fresh start (straight from the first moment);
+    /// otherwise a legato note, which eases from where it is.
+    fn restart(&mut self, attack: bool, bloom: f32) {
+        self.age = 0.0;
+        self.expr = 0.0;
+        if attack {
+            self.ph = 0.0;
+            self.amt = if bloom > 0.0 { 0.0 } else { 1.0 };
+            self.out = 0.0;
+        }
+    }
+
+    fn tick(&mut self, q: &VibPrep, dt: f32, rng: &mut Rng) {
+        self.age += dt;
+        // Smoothstep from straight to full over the bloom time.
+        let bloom = if q.bloom <= 0.0 {
+            1.0
+        } else {
+            let t = (self.age / q.bloom).min(1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let target = (bloom + self.expr).min(1.0);
+        self.amt += (target - self.amt) * (1.0 - (-dt / 0.03).exp());
+        self.drift_t -= dt;
+        if self.drift_t <= 0.0 {
+            self.drift_t += DRIFT_EVERY;
+            for (to, range) in self.drift_to.iter_mut().zip(DRIFT_RANGE) {
+                *to = 1.0 + range * q.drift * rng.bipolar();
+            }
+        }
+        let k = 1.0 - (-dt / DRIFT_EVERY).exp();
+        for (d, to) in self.drift.iter_mut().zip(self.drift_to) {
+            *d += (to - *d) * k;
+        }
+        self.ph = wrap(self.ph + q.hz * self.drift[0] * dt);
+        self.out = sin_turns(self.ph) * self.amt * self.drift[1];
+    }
+}
 
 // ───────────────────────────── the patch, ready to play ─────────────────────────────
 
@@ -114,7 +190,21 @@ pub(crate) struct Prep {
     glide_always: bool,
     /// Release progress per sample of a 5 ms "quick" release.
     quick: f32,
+    vib: VibPrep,
 }
+
+/// The vibrato, ready to play: depth in semitones, rate, bloom time, drift.
+#[derive(Clone, Copy, Default)]
+struct VibPrep {
+    depth: f32,
+    hz: f32,
+    bloom: f32,
+    drift: f32,
+}
+
+/// Vibrato depth for a note whose expression asks for vibrato when the
+/// patch has none of its own (semitones): a singer's ±35 cents.
+const EXPRESSION_VIBRATO: f32 = 0.35;
 
 fn choice(v: f32) -> usize {
     v.round().max(0.0) as usize
@@ -197,10 +287,10 @@ impl Prep {
         for s in 0..SLOT_COUNT {
             let at = |k: usize| v[slot(s, k)];
             let sl = Slot {
-                src: choice(at(S_SRC)).min(15),
+                src: choice(at(S_SRC)).min(SOURCES - 1),
                 dest: choice(at(S_DEST)).min(dest::COUNT - 1),
                 amt: at(S_AMT),
-                via: choice(at(S_VIA)).min(15),
+                via: choice(at(S_VIA)).min(SOURCES - 1),
                 bipolar: at(S_BIPOLAR) >= 0.5,
             };
             if sl.src != 0 && sl.dest != 0 && sl.amt != 0.0 {
@@ -219,6 +309,7 @@ impl Prep {
         q.glide_k = if q.glide_on { 1.0 - (-3.0 / (v[GLIDE] * csr)).exp() } else { 1.0 };
         q.glide_always = v[GLIDE_MODE] >= 0.5;
         q.quick = 1.0 / (0.005 * sr);
+        q.vib = VibPrep { depth: v[VIB_DEPTH] / 100.0, hz: v[VIB_RATE], bloom: v[VIB_BLOOM], drift: v[VIB_DRIFT] };
         q
     }
 
@@ -549,6 +640,7 @@ struct Voice {
     lfo_r: [(f32, f32); 4],
     /// The mod matrix's sums, per destination (last control tick).
     m: [f32; dest::COUNT],
+    vib: Vibrato,
     /// Velocity's share of the loudness.
     amp: f32,
     out_l: f32,
@@ -607,6 +699,7 @@ impl Voice {
             lfo: [0.0; 4],
             lfo_r: [(0.5, 0.5); 4],
             m: [0.0; dest::COUNT],
+            vib: Vibrato::default(),
             amp: 1.0,
             out_l: 0.0,
             out_r: 0.0,
@@ -623,8 +716,9 @@ impl Voice {
     }
 
     /// The matrix sources for this voice, 0..1.
-    fn sources(&self, q: &Prep) -> [f32; 16] {
-        let mut s = [0.0; 16];
+    fn sources(&self, q: &Prep) -> [f32; SOURCES] {
+        let mut s = [0.0; SOURCES];
+        s[src::VIBRATO] = 0.5 + 0.5 * self.vib.out;
         s[src::LFO..src::LFO + 4].copy_from_slice(&self.lfo);
         for e in 0..4 {
             s[src::ENV + e] = self.env[e].level;
@@ -656,6 +750,7 @@ impl Voice {
         for e in 1..4 {
             self.env[e].tick(&q.env[e], CR as f32, 0.0);
         }
+        self.vib.tick(&q.vib, CR as f32 / sr, &mut self.rng);
         // The matrix.
         let s = self.sources(q);
         self.m = [0.0; dest::COUNT];
@@ -686,7 +781,8 @@ impl Voice {
                 self.semi = self.target;
             }
         }
-        let pitch = self.semi + self.tune + 24.0 * m[dest::PITCH];
+        let vib_depth = if q.vib.depth > 0.0 || self.vib.expr == 0.0 { q.vib.depth } else { EXPRESSION_VIBRATO };
+        let pitch = self.semi + self.tune + 24.0 * m[dest::PITCH] + vib_depth * self.vib.out;
 
         for o in 0..2 {
             let op = &q.osc[o];
@@ -1205,6 +1301,8 @@ impl Chrysalis {
         let fresh = !v.active;
         // A new note: its expressions start neutral (as in CLAP).
         (v.id, v.tune, v.tune_to) = (id, 0.0, 0.0);
+        // Every note blooms afresh; a legato one from where the wobble is.
+        v.vib.restart(retrig || fresh, q.vib.bloom);
         v.key = key;
         v.target = key as f32;
         if !glide {
@@ -1321,7 +1419,8 @@ impl Chrysalis {
             Event::NoteExpression { id, expression: Expression::Tuning, value, .. } => {
                 // The voice playing that note (mono: the one voice).
                 let mono = self.q.mono;
-                let voice = self.voices.iter_mut().enumerate().find(|(i, v)| v.active && (v.id == id || mono && *i == 0));
+                let voice =
+                    self.voices.iter_mut().enumerate().find(|(i, v)| v.active && (v.id == id || mono && *i == 0));
                 if let Some((_, v)) = voice {
                     v.tune_to = value.clamp(-120.0, 120.0);
                     if v.unborn {
@@ -1329,7 +1428,15 @@ impl Chrysalis {
                     }
                 }
             }
-            Event::NoteExpression { .. } => {} // tuning only, so far
+            Event::NoteExpression { id, expression: Expression::Vibrato, value, .. } => {
+                let mono = self.q.mono;
+                let voice =
+                    self.voices.iter_mut().enumerate().find(|(i, v)| v.active && (v.id == id || mono && *i == 0));
+                if let Some((_, v)) = voice {
+                    v.vib.expr = value.clamp(0.0, 1.0);
+                }
+            }
+            Event::NoteExpression { .. } => {} // tuning and vibrato, so far
             Event::AllNotesOff => {
                 self.stack_len = 0;
                 for v in self.voices.iter_mut().filter(|v| v.active) {

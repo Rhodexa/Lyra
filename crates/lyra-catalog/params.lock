@@ -884,3 +884,7 @@ lyra.reverb	5	Low cut
 lyra.reverb	6	High cut
 lyra.reverb	7	Duck
 lyra.reverb	8	Freeze
+lyra.chrysalis	580	Vibrato depth
+lyra.chrysalis	581	Vibrato rate
+lyra.chrysalis	582	Vibrato bloom
+lyra.chrysalis	583	Vibrato drift

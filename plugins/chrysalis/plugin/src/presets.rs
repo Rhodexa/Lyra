@@ -36,9 +36,6 @@ pub static PRESETS: LazyLock<Vec<Preset>> = LazyLock::new(|| {
         ("Pad · Glass", glass_pad()),
         ("FX · Riser", riser()),
         // Chip and glitch hop (2026-12-22).
-        ("Chip · Arp major", chip_arp(&[0, 4, 7])),
-        ("Chip · Arp minor", chip_arp(&[0, 3, 7])),
-        ("Chip · Octave flicker", octave_flicker()),
         ("Chip · Pew", pew()),
         ("Chip · Coin", coin()),
         ("Chip · Power-up", power_up()),
@@ -144,14 +141,6 @@ impl B {
         self = self.shape(l, &pts);
         self
     }
-    /// Pitch steps as semitones: LFO `l` draws them, routed to Pitch so that
-    /// the highest step is `top` semitones up.
-    fn pitch_steps(self, l: usize, semis: &[i32]) -> Self {
-        let top = *semis.iter().max().unwrap_or(&1).max(&1) as f32;
-        let ys: Vec<f32> = semis.iter().map(|&s| s as f32 / top).collect();
-        let src = SOURCES[1 + l];
-        self.steps(l, &ys).route(src, "Pitch", top / 24.0)
-    }
     /// A 16-step gate on LFO `l` over one bar, locked to the song: `pattern`
     /// has `x` for a sounding step and `.` for a silent one.
     fn gate(self, l: usize, pattern: &str) -> Self {
@@ -159,6 +148,10 @@ impl B {
             pattern.chars().filter(|c| !c.is_whitespace()).map(|c| if c == 'x' { 0.0 } else { 1.0 }).collect();
         let src = SOURCES[1 + l];
         self.lfo(l, "1 bar", 0.25).steps(l, &ys).route(src, "Volume", -1.0)
+    }
+    /// The vibrato section: `cents` deep, `hz` fast, blooming in over `bloom` s.
+    fn vibrato(self, cents: f32, hz: f32, bloom: f32) -> Self {
+        self.set(p::VIB_DEPTH, cents).set(p::VIB_RATE, hz).set(p::VIB_BLOOM, bloom)
     }
     fn mono(self, glide: f32) -> Self {
         self.set(p::MODE, 1.0).set(p::GLIDE, glide)
@@ -289,8 +282,7 @@ fn pluck() -> &'static [(usize, f32)] {
         .done()
 }
 
-/// Nine saws plus five an octave up, wide open; a vibrato that fades in
-/// (an LFO on pitch, *via* a slow envelope).
+/// Nine saws plus five an octave up, wide open; a vibrato that fades in.
 fn supersaw_lead() -> &'static [(usize, f32)] {
     B::new()
         .unison(0, 9, 0.5, 1.0)
@@ -302,12 +294,7 @@ fn supersaw_lead() -> &'static [(usize, f32)] {
         .set(p::osc(1, p::LEVEL), 0.35)
         .filter(0, ft::LOW12, 9000.0, 0.1)
         .env(0, 0.008, 0.4, 0.85, 0.35)
-        .env(1, 0.6, 1.0, 1.0, 0.3)
-        .set(p::env(1, p::E_A_CURVE), -0.4)
-        .lfo(0, "Free", 5.5)
-        .preset_shape(0, "Sine")
-        .route_via("LFO 1", "Pitch", 0.006, "Env 2")
-        .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .vibrato(18.0, 5.5, 0.6)
         .set(p::VOLUME, 0.45)
         .mono(0.04)
         .done()
@@ -543,11 +530,7 @@ fn hero_lead() -> &'static [(usize, f32)] {
         .set(p::osc(1, p::LEVEL), 0.35)
         .filter(0, ft::LOW12, 7000.0, 0.15)
         .env(0, 0.004, 0.6, 0.8, 0.35)
-        .env(1, 0.5, 1.0, 1.0, 0.3)
-        .lfo(0, "Free", 5.8)
-        .preset_shape(0, "Sine")
-        .route_via("LFO 1", "Pitch", 0.007, "Env 2")
-        .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .vibrato(22.0, 5.8, 0.45)
         .set(p::VOLUME, 0.42)
         .mono(0.06)
         .done()
@@ -572,14 +555,10 @@ fn chip_lead() -> &'static [(usize, f32)] {
         .set(p::DIST_DRIVE, 0.15)
         .set(p::DIST_MIX, 0.3)
         .env(0, 0.001, 0.2, 0.85, 0.12)
-        .env(1, 0.35, 1.0, 1.0, 0.2)
         .lfo(0, "Free", 6.0)
         .preset_shape(0, "Triangle")
-        .lfo(1, "Free", 6.5)
-        .preset_shape(1, "Sine")
         .route("LFO 1", "Osc 1 position", 0.3)
-        .route_via("LFO 2", "Pitch", 0.008, "Env 2")
-        .set(p::slot(1, p::S_BIPOLAR), 1.0)
+        .vibrato(25.0, 6.5, 0.3)
         .set(p::VOLUME, 0.32)
         .mono(0.035)
         .done()
@@ -787,49 +766,6 @@ fn riser() -> &'static [(usize, f32)] {
 
 // ───────────────────────────── chip and glitch hop ─────────────────────────────
 
-/// A chord from one key, the way trackers fake one: the pitch flicks through
-/// `semis` about eighteen times a second, starting on the root each note.
-fn chip_arp(semis: &[i32]) -> &'static [(usize, f32)] {
-    B::new()
-        .table(0, "Pulse")
-        .set(p::osc(0, p::POS), 0.3)
-        .unison(0, 1, 0.0, 0.0)
-        .set(p::osc(0, p::RAND), 0.0)
-        .set(p::DIST_MODE, 4.0)
-        .set(p::DIST_DRIVE, 0.2)
-        .set(p::DIST_MIX, 0.4)
-        .env(0, 0.001, 0.4, 0.7, 0.1)
-        .lfo(0, "Free", 18.0 / semis.len() as f32)
-        .lfo_mode(0, 1.0)
-        .pitch_steps(0, semis)
-        .set(p::VOLUME, 0.47)
-        .done()
-}
-
-/// A thin pulse jumping between its note and the octave on every 32nd: busy,
-/// bright, fits under any chord.
-fn octave_flicker() -> &'static [(usize, f32)] {
-    B::new()
-        .table(0, "Pulse")
-        .set(p::osc(0, p::POS), 0.75)
-        .unison(0, 1, 0.0, 0.0)
-        .set(p::osc(0, p::RAND), 0.0)
-        .set(p::osc(0, p::PAN), -0.2)
-        .set(p::osc(1, p::OSC_ON), 1.0)
-        .table(1, "Pulse")
-        .set(p::osc(1, p::POS), 0.4)
-        .unison(1, 1, 0.0, 0.0)
-        .set(p::osc(1, p::RAND), 0.0)
-        .set(p::osc(1, p::FINE), 8.0)
-        .set(p::osc(1, p::PAN), 0.2)
-        .set(p::osc(1, p::LEVEL), 0.4)
-        .env(0, 0.001, 0.3, 0.6, 0.08)
-        .lfo(0, "1/16", 4.0)
-        .pitch_steps(0, &[0, 12])
-        .set(p::VOLUME, 0.71)
-        .done()
-}
-
 /// Pew: starts two octaves up and falls in a blink, crushed. Lasers,
 /// enemy shots, a glitchy accent on the snare.
 fn pew() -> &'static [(usize, f32)] {
@@ -921,6 +857,7 @@ fn boing() -> &'static [(usize, f32)] {
         )
         .route("LFO 1", "Pitch", 0.5)
         .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .vibrato(25.0, 5.8, 0.5)
         .route("LFO 1", "Filter 1 vowel", 0.8)
         .route("LFO 1", "Osc 1 position", 0.5)
         .set(p::VOLUME, 1.0)
@@ -945,12 +882,7 @@ fn sing() -> &'static [(usize, f32)] {
         .set(p::filter(0, p::F_MIX), 0.85)
         .filter(1, ft::LOW12, 7000.0, 0.1)
         .env(0, 0.03, 0.6, 0.9, 0.3)
-        .env(1, 0.7, 1.0, 1.0, 0.3)
-        .set(p::env(1, p::E_A_CURVE), -0.5)
-        .lfo(0, "Free", 5.2)
-        .preset_shape(0, "Sine")
-        .route_via("LFO 1", "Pitch", 0.012, "Env 2")
-        .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .vibrato(30.0, 5.2, 0.6)
         .route("Velocity", "Filter 1 vowel", 0.55)
         .route("Velocity", "Osc 1 position", 0.4)
         .route_via("LFO 1", "Filter 1 vowel", 0.08, "Env 2")
@@ -977,12 +909,9 @@ fn scoop_saw() -> &'static [(usize, f32)] {
         .env(1, 0.001, 0.4, 0.3, 0.3)
         .env(2, 0.001, 0.09, 0.0, 0.1)
         .set(p::env(2, p::E_D_CURVE), 0.0)
-        .lfo(0, "Free", 6.0)
-        .preset_shape(0, "Sine")
         .route("Env 2", "Filter 1 cutoff", 0.35)
         .route("Env 3", "Pitch", -1.5 / 24.0)
-        .route_via("LFO 1", "Pitch", 0.006, "Env 2")
-        .set(p::slot(2, p::S_BIPOLAR), 1.0)
+        .vibrato(18.0, 6.0, 0.35)
         .set(p::VOLUME, 0.4)
         .mono(0.08)
         .set(p::GLIDE_MODE, 1.0)

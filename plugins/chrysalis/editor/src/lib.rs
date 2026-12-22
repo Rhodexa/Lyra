@@ -30,19 +30,17 @@
 
 mod studio;
 
-use lyra_kit::flex::{self, Grow, Px};
-use lyra_kit::wheel_step;
-use lyra_kit::{tracked, Host};
-use lyra_shared_look::{self as look, cr, stroke};
 use egui::text::LayoutJob;
-use egui::{
-    pos2, vec2, Align, Align2, Color32, Id, Layout, Pos2, Rect, Response, Sense, Shape, Ui, UiBuilder, Vec2,
-};
+use egui::{pos2, vec2, Align, Align2, Color32, Id, Layout, Pos2, Rect, Response, Sense, Shape, Ui, UiBuilder, Vec2};
 use lyra_chrysalis::curve::{self, Point, MAX_POINTS, SHAPES};
 use lyra_chrysalis::params::{ft, warp};
 use lyra_chrysalis::table::{self, Table, IMPORTED};
 use lyra_chrysalis::telemetry::{Snapshot, Telemetry};
 use lyra_chrysalis::{p, PARAMS};
+use lyra_kit::flex::{self, Grow, Px};
+use lyra_kit::wheel_step;
+use lyra_kit::{tracked, Host};
+use lyra_shared_look::{self as look, cr, stroke};
 use std::f32::consts::PI;
 use std::sync::Arc;
 
@@ -802,12 +800,13 @@ fn mod_panel(ui: &mut Ui, ed: &mut Ed, r: Rect) {
     let view_id = Id::new(("chrys-mod-view", ed.ch));
     let mut view = ModView::from_index(ui.ctx().data(|d| d.get_temp::<usize>(view_id)).unwrap_or(4));
     let t = Px(66.0);
-    let slots = flex::row(tabs, [t, t, t, t, Px(12.0), t, t, t, t, Px(12.0), Px(84.0)], 0.0);
-    for (a, b) in [(0, 3), (5, 8), (10, 10)] {
+    let slots = flex::row(tabs, [t, t, t, t, Px(12.0), t, t, t, t, Px(12.0), Px(84.0), Px(12.0), Px(84.0)], 0.0);
+    for (a, b) in [(0, 3), (5, 8), (10, 10), (12, 12)] {
         ui.painter().rect_filled(slots[a].union(slots[b]), cr(3), SCREEN);
     }
     for (i, name) in MOD_TABS.iter().enumerate() {
-        let rect = slots[[0, 1, 2, 3, 5, 6, 7, 8, 10][i]];
+        // The vibrato (tab 9) sits between the LFOs and the matrix.
+        let rect = slots[[0, 1, 2, 3, 5, 6, 7, 8, 12, 10][i]];
         let resp = ui.interact(rect, Id::new(("chrys-mod-tab", i)), Sense::click());
         let open = view.index() == i;
         let face = rect.shrink(2.0);
@@ -840,7 +839,57 @@ fn mod_panel(ui: &mut Ui, ed: &mut Ed, r: Rect) {
         ModView::Env(e) => env_view(ui, ed, e, content),
         ModView::Lfo(l) => lfo_view(ui, ed, l, content),
         ModView::Matrix => matrix_view(ui, ed, content),
+        ModView::Vibrato => vibrato_view(ui, ed, content),
     }
+}
+
+/// The vibrato: what a note's pitch does over its first seconds (straight,
+/// then blooming into a wobble), and its four knobs.
+fn vibrato_view(ui: &mut Ui, ed: &mut Ed, inner: Rect) {
+    let [graph, knobs] = flex::row(inner, [Grow(1.0), Px(4.0 * 62.0)], 12.0);
+    let painter = ui.painter_at(graph);
+    screen(&painter, graph);
+    let plot = graph.shrink2(vec2(14.0, 14.0));
+    // ±100 cents top to bottom; lines at the note and ±50 cents.
+    let y = |cents: f32| plot.center().y - cents / 100.0 * plot.height() * 0.5;
+    for c in [-50.0, 50.0] {
+        painter.line_segment([pos2(plot.left(), y(c)), pos2(plot.right(), y(c))], stroke(1.0, alpha(GRID, 0.45)));
+    }
+    painter.line_segment([pos2(plot.left(), y(0.0)), pos2(plot.right(), y(0.0))], stroke(1.0, GRID));
+    let (depth, hz, bloom) = (ed.v(p::VIB_DEPTH), ed.v(p::VIB_RATE), ed.v(p::VIB_BLOOM));
+    const SECONDS: f32 = 2.5;
+    let pts: Vec<Pos2> = (0..=400)
+        .map(|i| {
+            let t = i as f32 / 400.0 * SECONDS;
+            let b = if bloom <= 0.0 { 1.0 } else { (t / bloom).min(1.0) };
+            let b = b * b * (3.0 - 2.0 * b);
+            pos2(plot.left() + t / SECONDS * plot.width(), y(depth * b * (std::f32::consts::TAU * hz * t).sin()))
+        })
+        .collect();
+    glow_line(&painter, pts, VIOLET, 1.6);
+    let label = if depth > 0.0 {
+        format!("±{depth:.0} ct · {hz:.1} Hz")
+    } else {
+        "off: turn depth up (or use it as a matrix source)".to_string()
+    };
+    caps(&painter, plot.left_top() + vec2(2.0, 2.0), &label, TEXT_FAINT, Align2::LEFT_TOP);
+    caps(&painter, plot.right_bottom() - vec2(2.0, 2.0), "2.5 s", TEXT_FAINT, Align2::RIGHT_BOTTOM);
+    breathe(&painter, graph, VIOLET, ed.glow);
+
+    let [r1, r2] = flex::col(knobs, [Grow(1.0), Grow(1.0)], 4.0);
+    let cells = flex::even_row(r1, 4, 2.0);
+    for (cell, (id, name)) in cells.iter().zip([
+        (p::VIB_DEPTH, "Depth"),
+        (p::VIB_RATE, "Rate"),
+        (p::VIB_BLOOM, "Bloom"),
+        (p::VIB_DRIFT, "Drift"),
+    ]) {
+        knob_in(ui, ed, *cell, id, name, VIOLET, true, 40.0);
+    }
+    let p = ui.painter();
+    let mid = r2.center();
+    caps(p, mid - vec2(0.0, 8.0), "centred on the note", TEXT_FAINT, Align2::CENTER_CENTER);
+    caps(p, mid + vec2(0.0, 8.0), "matrix source: vibrato", TEXT_FAINT, Align2::CENTER_CENTER);
 }
 
 fn env_view(ui: &mut Ui, ed: &mut Ed, e: usize, inner: Rect) {
@@ -1029,14 +1078,9 @@ fn slot_row(ui: &mut Ui, ed: &mut Ed, k: usize, r: Rect) {
     let st = stroke(1.5, if live { VIOLET } else { TEXT_FAINT });
     p.line_segment([pos2(x0, y), pos2(x1, y)], st);
     p.add(Shape::line(vec![pos2(x1 - 4.0, y - 3.5), pos2(x1, y), pos2(x1 - 4.0, y + 3.5)], st));
-    let amount = PARAMS[at(p::S_AMT)].format(ed.v(at(p::S_AMT)));
-    p.text(
-        value.right_center(),
-        Align2::RIGHT_CENTER,
-        amount,
-        look::font(12.0),
-        if live { TEXT } else { TEXT_FAINT },
-    );
+    let pitch = pitch_dest(ed.choice(at(p::S_DEST)));
+    let amount = amount_text(ed.v(at(p::S_AMT)), pitch);
+    p.text(value.right_center(), Align2::RIGHT_CENTER, amount, look::font(12.0), if live { TEXT } else { TEXT_FAINT });
     caps(p, via_cap.right_center(), "via", TEXT_FAINT, Align2::RIGHT_CENTER);
     place(ui, src, ("chrys-src", k), true, |ui| {
         well(ui, ed, at(p::S_SRC), src.size(), VIOLET, "Source: what moves this route")
@@ -1044,7 +1088,7 @@ fn slot_row(ui: &mut Ui, ed: &mut Ed, k: usize, r: Rect) {
     place(ui, dest, ("chrys-dest", k), true, |ui| {
         well(ui, ed, at(p::S_DEST), dest.size(), VIOLET, "Destination: what it moves")
     });
-    amount_bar(ui, ed, at(p::S_AMT), bar, if live { VIOLET } else { TEXT_FAINT });
+    amount_bar(ui, ed, at(p::S_AMT), bar, if live { VIOLET } else { TEXT_FAINT }, pitch);
     let hint = "Via: a second source that scales the amount (e.g. velocity)";
     place(ui, via, ("chrys-via", k), true, |ui| well(ui, ed, at(p::S_VIA), via.size(), VIOLET, hint));
     let hint = "Bi: centre the source (−1..1), so it swings both ways around the knob";
@@ -1070,9 +1114,49 @@ fn slot_row(ui: &mut Ui, ed: &mut Ed, k: usize, r: Rect) {
     }
 }
 
+/// Does a route to this destination move pitch? (Its amount is then ±24
+/// semitones at full, so the bar is curved and reads in cents.)
+fn pitch_dest(d: usize) -> bool {
+    use lyra_chrysalis::params::dest;
+    d == dest::PITCH || d == dest::osc(0, dest::O_PITCH) || d == dest::osc(1, dest::O_PITCH)
+}
+
+/// A route's amount as text: cents or semitones for pitch, else a percentage.
+fn amount_text(v: f32, pitch: bool) -> String {
+    if !pitch {
+        return PARAMS[p::slot(0, p::S_AMT)].format(v);
+    }
+    let st = 24.0 * v;
+    if st.abs() < 1.0 {
+        format!("{:+.0} ct", 100.0 * st)
+    } else {
+        format!("{st:+.1} st")
+    }
+}
+
+/// Bar travel (−1..1) for an amount: a cube for pitch, so a vibrato's
+/// ±20–50 cents get a third of the bar instead of its first 2 %.
+fn amount_travel(v: f32, pitch: bool) -> f32 {
+    if pitch {
+        v.signum() * v.abs().cbrt()
+    } else {
+        v
+    }
+}
+
+fn amount_from_travel(t: f32, pitch: bool) -> f32 {
+    let t = t.clamp(-1.0, 1.0);
+    if pitch {
+        t * t * t
+    } else {
+        t
+    }
+}
+
 /// A route's amount as a wide bar from the middle (−100 % … +100 %): drag
-/// sideways (Shift = fine), scroll to nudge, double-click for 0.
-fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32) {
+/// sideways (Shift = fine), scroll to nudge, double-click for 0. A pitch
+/// route's bar is curved (see [`amount_travel`]).
+fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32, pitch: bool) {
     let resp = ui.interact(r, Id::new(("chrys-amount", id)), Sense::click_and_drag());
     let info = &PARAMS[id];
     let reset = dbl(ui, &resp, ("amount", id));
@@ -1084,21 +1168,26 @@ fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32) {
     } else if resp.dragged() {
         let fine = if ui.input(|i| i.modifiers.shift) { 0.2 } else { 1.0 };
         let d = resp.drag_delta();
-        ed.put(id, ed.v(id) + (d.x - d.y) / r.width() * (info.max - info.min) * fine);
+        // Travel is remembered while dragging, so slow drags aren't lost to the curve.
+        let key = Id::new(("chrys-amount-travel", id));
+        let t = ui.ctx().data(|m| m.get_temp::<f32>(key)).filter(|_| !resp.drag_started());
+        let t = t.unwrap_or(amount_travel(ed.v(id), pitch)) + (d.x - d.y) / r.width() * (info.max - info.min) * fine;
+        ui.ctx().data_mut(|m| m.insert_temp(key, t.clamp(-1.0, 1.0)));
+        ed.put(id, amount_from_travel(t, pitch));
     }
     if let Some(step) = wheel_step(ui, r) {
         ed.host.begin_edit();
-        ed.put(id, ed.v(id) - step as f32 * 0.01);
+        ed.put(id, amount_from_travel(amount_travel(ed.v(id), pitch) - step as f32 * 0.01, pitch));
     }
     let hot = resp.hovered() || resp.dragged();
     if hot {
-        readout(ui, info.name, info.format(ed.v(id)), color);
+        readout(ui, info.name, amount_text(ed.v(id), pitch), color);
     }
     let p = ui.painter();
     p.rect_filled(r, cr(3), if hot { HOVER } else { SCREEN });
     let track = r.shrink2(vec2(6.0, 7.0));
     let mid = track.center().x;
-    let x = mid + ed.v(id) / info.max * track.width() * 0.5;
+    let x = mid + amount_travel(ed.v(id), pitch) * track.width() * 0.5;
     let fill = Rect::from_x_y_ranges(mid.min(x)..=mid.max(x), track.y_range());
     if fill.width() > 0.5 {
         p.rect_filled(fill.expand(3.0), cr(4), alpha(color, 0.14));
@@ -1404,10 +1493,7 @@ fn imported_table(ui: &Ui, ed: &Ed) -> Option<Arc<Table>> {
     if let Some(t) = ui.ctx().data(|d| d.get_temp::<Option<Arc<Table>>>(id)) {
         return t;
     }
-    let t = ed.host.load_sample(&name)
-        .ok()
-        .and_then(|s| Table::from_sample(&s))
-        .map(Arc::new);
+    let t = ed.host.load_sample(&name).ok().and_then(|s| Table::from_sample(&s)).map(Arc::new);
     ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
     t
 }
@@ -1653,13 +1739,7 @@ fn filter_graph(ui: &mut Ui, ed: &mut Ed, rect: Rect) {
         }
     }
     for (hz, label) in [(100.0, "100"), (1000.0, "1k"), (10_000.0, "10k")] {
-        painter.text(
-            pos2(fx(hz) + 3.0, inner.bottom()),
-            Align2::LEFT_BOTTOM,
-            label,
-            look::font(9.5),
-            TEXT_FAINT,
-        );
+        painter.text(pos2(fx(hz) + 3.0, inner.bottom()), Align2::LEFT_BOTTOM, label, look::font(9.5), TEXT_FAINT);
     }
 }
 
@@ -1668,6 +1748,7 @@ enum ModView {
     Env(usize),
     Lfo(usize),
     Matrix,
+    Vibrato,
 }
 
 impl ModView {
@@ -1676,18 +1757,21 @@ impl ModView {
             ModView::Env(e) => e,
             ModView::Lfo(l) => 4 + l,
             ModView::Matrix => 8,
+            ModView::Vibrato => 9,
         }
     }
     fn from_index(i: usize) -> Self {
         match i {
             0..=3 => ModView::Env(i),
             4..=7 => ModView::Lfo(i - 4),
+            9 => ModView::Vibrato,
             _ => ModView::Matrix,
         }
     }
 }
 
-const MOD_TABS: [&str; 9] = ["amp", "env 2", "env 3", "env 4", "lfo 1", "lfo 2", "lfo 3", "lfo 4", "matrix"];
+const MOD_TABS: [&str; 10] =
+    ["amp", "env 2", "env 3", "env 4", "lfo 1", "lfo 2", "lfo 3", "lfo 4", "matrix", "vibrato"];
 
 /// Is this mod tab's source used by any slot? (The amp envelope always is.)
 fn mod_used(ed: &Ed, tab: usize) -> bool {
@@ -1697,6 +1781,8 @@ fn mod_used(ed: &Ed, tab: usize) -> bool {
         0 => return true,
         1..=3 => src::ENV + tab,
         4..=7 => src::LFO + tab - 4,
+        9 if ed.v(p::VIB_DEPTH) > 0.0 => return true,
+        9 => src::VIBRATO,
         _ => return (0..p::SLOT_COUNT).any(live),
     } as f32;
     (0..p::SLOT_COUNT)

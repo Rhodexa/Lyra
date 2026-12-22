@@ -155,6 +155,7 @@ pub enum Curve {
     /// For volumes (a linear gain, `min` 0): a console fader's feel,
     /// `gain = max × travel³`. Most of the travel is the range you mix in;
     /// with `max` = 2 (+6 dB), unity sits at 79 % and −20 dB near 37 %.
+    /// Also for depths that matter most near zero (vibrato in cents).
     Fader,
 }
 
