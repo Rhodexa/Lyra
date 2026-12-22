@@ -872,3 +872,10 @@ lyra.octavia	9	Instrument
 lyra.octavia	10	Patch
 lyra.octavia	11	Double stops
 lyra.octavia	12	Take
+lyra.drive	5	Rate
+lyra.stutter	0	Kind
+lyra.stutter	1	Slice
+lyra.stutter	2	When
+lyra.stutter	3	Pitch
+lyra.stutter	4	Fade
+lyra.stutter	5	Mix

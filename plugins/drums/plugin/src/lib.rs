@@ -5,7 +5,7 @@
 //! allocated after construction.
 
 use lyra_dsp::*;
-use lyra_plugin::{Curve, Event, ParamInfo, Plugin, PluginInfo, ProcessContext};
+use lyra_plugin::{Curve, Event, ParamInfo, Plugin, PluginInfo, Preset, ProcessContext};
 
 const VOICES: usize = 4;
 /// Samples of fade-in on every hit, so retriggers don't click.
@@ -15,19 +15,49 @@ use Curve::{Exponential as Exp, Linear as Lin};
 
 /// The kit, as Lyra lists it.
 pub const PLUGINS: &[PluginInfo] = &[
-    drum("lyra.kick", "Kick", &KICK_PARAMS, || Box::new(Kick::new())),
-    drum("lyra.snare", "Snare", &SNARE_PARAMS, || Box::new(Snare::new())),
-    drum("lyra.clap", "Clap", &CLAP_PARAMS, || Box::new(Clap::new())),
-    drum("lyra.hihat", "Hi-hat", &HAT_PARAMS, || Box::new(Hat::new())),
+    drum("lyra.kick", "Kick", &KICK_PARAMS, KICK_PRESETS, || Box::new(Kick::new())),
+    drum("lyra.snare", "Snare", &SNARE_PARAMS, SNARE_PRESETS, || Box::new(Snare::new())),
+    drum("lyra.clap", "Clap", &CLAP_PARAMS, CLAP_PRESETS, || Box::new(Clap::new())),
+    drum("lyra.hihat", "Hi-hat", &HAT_PARAMS, HAT_PRESETS, || Box::new(Hat::new())),
+];
+
+// Presets: (id, value) pairs that differ from the defaults.
+
+const KICK_PRESETS: &[Preset] = &[
+    ("Glitch hop thump", &[(0, 52.0), (1, 6.0), (2, 0.035), (3, 0.35), (4, 0.5), (5, 0.45)]),
+    ("Chip kick", &[(0, 75.0), (1, 9.0), (2, 0.02), (3, 0.14), (4, 0.8), (5, 0.9)]),
+    ("Long 808", &[(0, 42.0), (1, 3.0), (2, 0.06), (3, 1.2), (4, 0.1), (5, 0.2)]),
+    ("Dubstep slam", &[(0, 50.0), (1, 8.0), (2, 0.03), (3, 0.5), (4, 0.7), (5, 0.7)]),
+];
+
+const SNARE_PRESETS: &[Preset] = &[
+    ("Big glitch hop snare", &[(0, 200.0), (1, 0.18), (2, 0.85), (3, 0.35), (4, 2500.0)]),
+    ("Chip noise snare", &[(0, 300.0), (1, 0.04), (2, 1.0), (3, 0.15), (4, 6000.0)]),
+    ("Tight rim", &[(0, 380.0), (1, 0.03), (2, 0.5), (3, 0.06), (4, 4000.0)]),
+    ("Deep and fat", &[(0, 150.0), (1, 0.3), (2, 0.6), (3, 0.3), (4, 1200.0)]),
+];
+
+const CLAP_PRESETS: &[Preset] = &[
+    ("Tight", &[(0, 1800.0), (1, 0.007), (2, 0.12)]),
+    ("Wide hall clap", &[(0, 1100.0), (1, 0.02), (2, 0.6)]),
+    ("Crunchy", &[(0, 3000.0), (1, 0.012), (2, 0.2)]),
+];
+
+const HAT_PRESETS: &[Preset] = &[
+    ("Tick", &[(1, 0.02), (2, 10_000.0), (3, 0.3)]),
+    ("Open sizzle", &[(1, 0.45), (2, 8000.0), (3, 0.7)]),
+    ("Chip noise hat", &[(1, 0.04), (2, 12_000.0), (3, 0.0)]),
+    ("Shaker", &[(1, 0.08), (2, 6000.0), (3, 0.1)]),
 ];
 
 const fn drum(
     id: &'static str,
     name: &'static str,
     params: &'static [ParamInfo],
+    presets: &'static [Preset],
     create: fn() -> Box<dyn Plugin>,
 ) -> PluginInfo {
-    PluginInfo { id, name, melodic: false, params, groups: &[], presets: &[], create }
+    PluginInfo { id, name, melodic: false, params, groups: &[], presets, create }
 }
 
 // ───────────────────────────────── Kick ─────────────────────────────────

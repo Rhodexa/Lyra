@@ -35,6 +35,23 @@ pub static PRESETS: LazyLock<Vec<Preset>> = LazyLock::new(|| {
         ("Pad · Warm", warm_pad()),
         ("Pad · Glass", glass_pad()),
         ("FX · Riser", riser()),
+        // Chip and glitch hop (2026-12-22).
+        ("Chip · Arp major", chip_arp(&[0, 4, 7])),
+        ("Chip · Arp minor", chip_arp(&[0, 3, 7])),
+        ("Chip · Octave flicker", octave_flicker()),
+        ("Chip · Pew", pew()),
+        ("Chip · Coin", coin()),
+        ("Chip · Power-up", power_up()),
+        ("Lead · Boing", boing()),
+        ("Lead · Sing", sing()),
+        ("Lead · Scoop saw", scoop_saw()),
+        ("Lead · Screech", screech()),
+        ("Bass · Funk wah", funk_wah()),
+        ("Bass · Dive bomb", dive_bomb()),
+        ("Bass · Gated chop", gated_chop()),
+        ("Pad · Gated chords", gated_chords()),
+        ("Pluck · Plink", plink()),
+        ("FX · Downlifter", downlifter()),
     ]
 });
 
@@ -113,6 +130,35 @@ impl B {
             .set(p::slot(k, p::S_DEST), index(&DESTS, dest))
             .set(p::slot(k, p::S_AMT), amount)
             .set(p::slot(k, p::S_VIA), index(&SOURCES, via))
+    }
+    /// LFO `l` as held steps, evenly spaced over its cycle (`ys` in 0..1).
+    fn steps(mut self, l: usize, ys: &[f32]) -> Self {
+        let n = ys.len() as f32;
+        let mut pts = Vec::new();
+        for (k, &y) in ys.iter().enumerate() {
+            pts.push((k as f32 / n, y, 0.0));
+            pts.push(((k + 1) as f32 / n, y, 0.0));
+        }
+        // Neighbouring equal steps need no jump between them.
+        pts.dedup_by(|b, a| a.1 == b.1 && a.0 == b.0);
+        self = self.shape(l, &pts);
+        self
+    }
+    /// Pitch steps as semitones: LFO `l` draws them, routed to Pitch so that
+    /// the highest step is `top` semitones up.
+    fn pitch_steps(self, l: usize, semis: &[i32]) -> Self {
+        let top = *semis.iter().max().unwrap_or(&1).max(&1) as f32;
+        let ys: Vec<f32> = semis.iter().map(|&s| s as f32 / top).collect();
+        let src = SOURCES[1 + l];
+        self.steps(l, &ys).route(src, "Pitch", top / 24.0)
+    }
+    /// A 16-step gate on LFO `l` over one bar, locked to the song: `pattern`
+    /// has `x` for a sounding step and `.` for a silent one.
+    fn gate(self, l: usize, pattern: &str) -> Self {
+        let ys: Vec<f32> =
+            pattern.chars().filter(|c| !c.is_whitespace()).map(|c| if c == 'x' { 0.0 } else { 1.0 }).collect();
+        let src = SOURCES[1 + l];
+        self.lfo(l, "1 bar", 0.25).steps(l, &ys).route(src, "Volume", -1.0)
     }
     fn mono(self, glide: f32) -> Self {
         self.set(p::MODE, 1.0).set(p::GLIDE, glide)
@@ -735,6 +781,392 @@ fn riser() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 1 cutoff", 0.75)
         .route("LFO 1", "Pitch", 0.5)
         .route("LFO 1", "Noise level", 0.8)
+        .set(p::VOLUME, 0.35)
+        .done()
+}
+
+// ───────────────────────────── chip and glitch hop ─────────────────────────────
+
+/// A chord from one key, the way trackers fake one: the pitch flicks through
+/// `semis` about eighteen times a second, starting on the root each note.
+fn chip_arp(semis: &[i32]) -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Pulse")
+        .set(p::osc(0, p::POS), 0.3)
+        .unison(0, 1, 0.0, 0.0)
+        .set(p::osc(0, p::RAND), 0.0)
+        .set(p::DIST_MODE, 4.0)
+        .set(p::DIST_DRIVE, 0.2)
+        .set(p::DIST_MIX, 0.4)
+        .env(0, 0.001, 0.4, 0.7, 0.1)
+        .lfo(0, "Free", 18.0 / semis.len() as f32)
+        .lfo_mode(0, 1.0)
+        .pitch_steps(0, semis)
+        .set(p::VOLUME, 0.47)
+        .done()
+}
+
+/// A thin pulse jumping between its note and the octave on every 32nd: busy,
+/// bright, fits under any chord.
+fn octave_flicker() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Pulse")
+        .set(p::osc(0, p::POS), 0.75)
+        .unison(0, 1, 0.0, 0.0)
+        .set(p::osc(0, p::RAND), 0.0)
+        .set(p::osc(0, p::PAN), -0.2)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .table(1, "Pulse")
+        .set(p::osc(1, p::POS), 0.4)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::RAND), 0.0)
+        .set(p::osc(1, p::FINE), 8.0)
+        .set(p::osc(1, p::PAN), 0.2)
+        .set(p::osc(1, p::LEVEL), 0.4)
+        .env(0, 0.001, 0.3, 0.6, 0.08)
+        .lfo(0, "1/16", 4.0)
+        .pitch_steps(0, &[0, 12])
+        .set(p::VOLUME, 0.71)
+        .done()
+}
+
+/// Pew: starts two octaves up and falls in a blink, crushed. Lasers,
+/// enemy shots, a glitchy accent on the snare.
+fn pew() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Pulse")
+        .set(p::osc(0, p::POS), 0.5)
+        .unison(0, 1, 0.0, 0.0)
+        .set(p::osc(0, p::RAND), 0.0)
+        .set(p::DIST_MODE, 4.0)
+        .set(p::DIST_DRIVE, 0.35)
+        .set(p::DIST_MIX, 0.6)
+        .env(0, 0.001, 0.25, 0.0, 0.08)
+        .env(1, 0.001, 0.14, 0.0, 0.1)
+        .set(p::env(1, p::E_D_CURVE), 0.4)
+        .route("Env 2", "Pitch", 1.0)
+        .set(p::VOLUME, 0.8)
+        .done()
+}
+
+/// The pickup chime: the note, then a fourth above a 16th later, ringing out.
+fn coin() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Pulse")
+        .set(p::osc(0, p::POS), 0.0)
+        .unison(0, 1, 0.0, 0.0)
+        .set(p::osc(0, p::RAND), 0.0)
+        .env(0, 0.001, 0.6, 0.0, 0.25)
+        .set(p::env(0, p::E_D_CURVE), 0.3)
+        .lfo(0, "1/8", 4.0)
+        .lfo_mode(0, 2.0)
+        .shape(0, &[(0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (0.5, 1.0, 0.0), (1.0, 1.0, 0.0)])
+        .route("LFO 1", "Pitch", 5.0 / 24.0)
+        .set(p::VOLUME, 0.8)
+        .done()
+}
+
+/// Up a major chord's two octaves in half a beat and hold the top, wobbling:
+/// level up, extra life, the drop is coming.
+fn power_up() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Pulse")
+        .set(p::osc(0, p::POS), 0.3)
+        .unison(0, 1, 0.0, 0.0)
+        .set(p::osc(0, p::RAND), 0.0)
+        .set(p::DIST_MODE, 4.0)
+        .set(p::DIST_DRIVE, 0.2)
+        .set(p::DIST_MIX, 0.4)
+        .env(0, 0.001, 1.0, 0.7, 0.2)
+        .lfo(0, "1/2", 1.0)
+        .lfo_mode(0, 2.0)
+        .steps(0, &[0.0, 4.0 / 24.0, 7.0 / 24.0, 0.5, 16.0 / 24.0, 19.0 / 24.0, 1.0, 1.0])
+        .route("LFO 1", "Pitch", 1.0)
+        .lfo(1, "Free", 7.0)
+        .preset_shape(1, "Triangle")
+        .route("LFO 2", "Pitch", 0.012)
+        .set(p::slot(1, p::S_BIPOLAR), 1.0)
+        .set(p::VOLUME, 0.45)
+        .done()
+}
+
+/// A rubber band: every note springs up from an octave below, overshoots, wobbles
+/// into tune, and its vowel goes "oy" on the way. Bouncy, cartoonish.
+fn boing() -> &'static [(usize, f32)] {
+    // Bipolar pitch, ±12 st: y = ½ + semitones / 24.
+    let st = |s: f32| 0.5 + s / 24.0;
+    B::new()
+        .table(0, "Vowels")
+        .set(p::osc(0, p::POS), 0.2)
+        .unison(0, 2, 0.06, 0.4)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .table(1, "Pulse")
+        .set(p::osc(1, p::POS), 0.2)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::LEVEL), 0.45)
+        .filter(0, ft::FORMANT, 1200.0, 0.4)
+        .set(p::filter(0, p::F_MIX), 0.6)
+        .env(0, 0.002, 0.5, 0.75, 0.12)
+        .lfo(0, "Free", 2.6)
+        .lfo_mode(0, 2.0)
+        .shape(
+            0,
+            &[
+                (0.0, st(-12.0), 0.5),
+                (0.25, st(3.0), -0.3),
+                (0.45, st(-1.2), 0.3),
+                (0.65, st(0.4), 0.0),
+                (1.0, st(0.0), 0.0),
+            ],
+        )
+        .route("LFO 1", "Pitch", 0.5)
+        .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .route("LFO 1", "Filter 1 vowel", 0.8)
+        .route("LFO 1", "Osc 1 position", 0.5)
+        .set(p::VOLUME, 1.0)
+        .mono(0.05)
+        .set(p::GLIDE_MODE, 1.0)
+        .done()
+}
+
+/// A voice without words: vowel table through a formant filter, "ah" when
+/// soft and "ee" when hard, sliding between notes, vibrato blooming late.
+fn sing() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Vowels")
+        .set(p::osc(0, p::POS), 0.35)
+        .unison(0, 3, 0.1, 0.6)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .set(p::osc(1, p::POS), SAW)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::LEVEL), 0.3)
+        .filter(0, ft::FORMANT, 1000.0, 0.5)
+        .set(p::filter(0, p::F_VOWEL), 0.25)
+        .set(p::filter(0, p::F_MIX), 0.85)
+        .filter(1, ft::LOW12, 7000.0, 0.1)
+        .env(0, 0.03, 0.6, 0.9, 0.3)
+        .env(1, 0.7, 1.0, 1.0, 0.3)
+        .set(p::env(1, p::E_A_CURVE), -0.5)
+        .lfo(0, "Free", 5.2)
+        .preset_shape(0, "Sine")
+        .route_via("LFO 1", "Pitch", 0.012, "Env 2")
+        .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .route("Velocity", "Filter 1 vowel", 0.55)
+        .route("Velocity", "Osc 1 position", 0.4)
+        .route_via("LFO 1", "Filter 1 vowel", 0.08, "Env 2")
+        .set(p::VOLUME, 1.9)
+        .mono(0.09)
+        .done()
+}
+
+/// Big festival saw that scoops up into every note from a semitone below and
+/// always glides: the sound of a lead that's "singing" the melody.
+fn scoop_saw() -> &'static [(usize, f32)] {
+    B::new()
+        .unison(0, 7, 0.28, 0.9)
+        .set(p::osc(0, p::BLEND), 0.8)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .table(1, "Pulse")
+        .set(p::osc(1, p::POS), 0.0)
+        .octave(1, -1)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::LEVEL), 0.4)
+        .filter(0, ft::LOW24, 3000.0, 0.2)
+        .set(p::filter(0, p::F_KEY), 0.4)
+        .env(0, 0.003, 0.5, 0.85, 0.25)
+        .env(1, 0.001, 0.4, 0.3, 0.3)
+        .env(2, 0.001, 0.09, 0.0, 0.1)
+        .set(p::env(2, p::E_D_CURVE), 0.0)
+        .lfo(0, "Free", 6.0)
+        .preset_shape(0, "Sine")
+        .route("Env 2", "Filter 1 cutoff", 0.35)
+        .route("Env 3", "Pitch", -1.5 / 24.0)
+        .route_via("LFO 1", "Pitch", 0.006, "Env 2")
+        .set(p::slot(2, p::S_BIPOLAR), 1.0)
+        .set(p::VOLUME, 0.4)
+        .mono(0.08)
+        .set(p::GLIDE_MODE, 1.0)
+        .done()
+}
+
+/// A dubstep screech: hard sync tearing up and down on triplet 16ths, the
+/// note itself rising an octave as it starts, clipped hard. Macro 1 = rip.
+fn screech() -> &'static [(usize, f32)] {
+    B::new()
+        .set(p::osc(0, p::POS), SAW)
+        .unison(0, 3, 0.18, 0.6)
+        .set(p::osc(0, p::WARP_MODE), 3.0)
+        .set(p::osc(0, p::WARP), 0.35)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .table(1, "Growl")
+        .set(p::osc(1, p::POS), 0.7)
+        .set(p::osc(1, p::LEVEL), 0.35)
+        .set(p::DIST_MODE, 2.0)
+        .set(p::DIST_DRIVE, 0.55)
+        .filter(0, ft::BAND, 2500.0, 0.45)
+        .set(p::filter(0, p::F_MIX), 0.6)
+        .env(0, 0.002, 0.4, 0.9, 0.1)
+        .env(1, 0.12, 0.2, 1.0, 0.1)
+        .set(p::env(1, p::E_A_CURVE), -0.6)
+        .lfo(0, "1/16 T", 6.0)
+        .lfo_mode(0, 1.0)
+        .shape(0, &[(0.0, 0.0, 0.5), (0.5, 1.0, 0.5), (1.0, 0.0, 0.0)])
+        .route("LFO 1", "Osc 1 warp", 0.5)
+        .route("LFO 1", "Filter 1 cutoff", 0.3)
+        .route("Env 2", "Pitch", 0.5)
+        .route("Macro 1", "Osc 1 warp", 0.4)
+        .route("Macro 1", "Drive", 0.3)
+        .set(p::VOLUME, 0.25)
+        .mono(0.03)
+        .done()
+}
+
+/// Glitch hop's funk bass: every note says "dwow", the filter swelling open
+/// and falling back, wider the harder you play; slides between tied notes.
+fn funk_wah() -> &'static [(usize, f32)] {
+    B::new()
+        .set(p::osc(0, p::POS), 0.85)
+        .unison(0, 2, 0.06, 0.2)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .set(p::osc(1, p::POS), SAW)
+        .octave(1, -1)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::LEVEL), 0.45)
+        .set(p::SUB_ON, 1.0)
+        .set(p::SUB_LEVEL, 0.5)
+        .set(p::DIST_MODE, 1.0)
+        .set(p::DIST_DRIVE, 0.3)
+        .filter(0, ft::LOW12, 220.0, 0.6)
+        .set(p::filter(0, p::F_KEY), 0.5)
+        .env(0, 0.002, 0.4, 0.8, 0.08)
+        .env(1, 0.035, 0.28, 0.1, 0.12)
+        .set(p::env(1, p::E_A_CURVE), 0.3)
+        .route_via("Env 2", "Filter 1 cutoff", 0.55, "Velocity")
+        .route("Env 2", "Filter 1 cutoff", 0.15)
+        .set(p::VOLUME, 0.22)
+        .mono(0.05)
+        .done()
+}
+
+/// Holds its growl for a beat, then dives an octave like a plane falling out
+/// of the sky. Long notes end in a crash; short ones never get there.
+fn dive_bomb() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Growl")
+        .set(p::osc(0, p::POS), 0.45)
+        .unison(0, 3, 0.12, 0.4)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .set(p::osc(1, p::POS), 1.0)
+        .octave(1, -1)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::LEVEL), 0.4)
+        .set(p::SUB_ON, 1.0)
+        .set(p::SUB_LEVEL, 0.5)
+        .set(p::DIST_MODE, 3.0)
+        .set(p::DIST_DRIVE, 0.4)
+        .set(p::DIST_MIX, 0.6)
+        .filter(0, ft::LOW24, 2500.0, 0.3)
+        .env(0, 0.002, 0.5, 1.0, 0.1)
+        .lfo(0, "1/2", 1.0)
+        .lfo_mode(0, 2.0)
+        .shape(0, &[(0.0, 0.0, 0.0), (0.5, 0.0, -0.7), (1.0, 1.0, 0.0)])
+        .route("LFO 1", "Pitch", -0.5)
+        .route("LFO 1", "Osc 1 position", 0.5)
+        .route("LFO 1", "Filter 1 cutoff", -0.2)
+        .set(p::VOLUME, 0.35)
+        .mono(0.03)
+        .done()
+}
+
+/// A bass that plays its own rhythm: one held note comes out as a syncopated
+/// 16th groove (locked to the bar), the steps alternating dark and bright.
+fn gated_chop() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Digital")
+        .set(p::osc(0, p::POS), 0.2)
+        .unison(0, 2, 0.06, 0.3)
+        .set(p::SUB_ON, 1.0)
+        .set(p::SUB_SHAPE, 1.0)
+        .set(p::SUB_LEVEL, 0.45)
+        .set(p::DIST_MODE, 1.0)
+        .set(p::DIST_DRIVE, 0.35)
+        .filter(0, ft::LOW24, 900.0, 0.35)
+        .env(0, 0.002, 0.5, 1.0, 0.06)
+        .gate(0, "x.xx .x.x x..x .xx.")
+        .lfo(1, "1/8", 2.0)
+        .preset_shape(1, "Square")
+        .route("LFO 2", "Filter 1 cutoff", 0.25)
+        .route("LFO 2", "Osc 1 position", 0.4)
+        .set(p::VOLUME, 0.32)
+        .mono(0.0)
+        .done()
+}
+
+/// Held chords that come out chopped into a bouncy 16th pattern, locked to
+/// the bar: wide saws, the gate's edges soft enough not to click.
+fn gated_chords() -> &'static [(usize, f32)] {
+    B::new()
+        .unison(0, 7, 0.25, 1.0)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .table(1, "Pulse")
+        .set(p::osc(1, p::POS), 0.3)
+        .octave(1, 1)
+        .unison(1, 3, 0.15, 1.0)
+        .set(p::osc(1, p::LEVEL), 0.3)
+        .filter(0, ft::LOW12, 6000.0, 0.15)
+        .filter(1, ft::HIGH12, 180.0, 0.1)
+        .env(0, 0.005, 1.0, 1.0, 0.3)
+        .gate(0, "x.xx x.x. xx.x x.xx")
+        .set(p::VOLUME, 0.35)
+        .done()
+}
+
+/// Glassy plinks that land somewhere new in the stereo field every time: an
+/// FM frame through a comb tuned to the note, gone in a blink.
+fn plink() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "FM")
+        .set(p::osc(0, p::POS), 0.55)
+        .unison(0, 1, 0.0, 0.0)
+        .set(p::osc(0, p::RAND), 0.0)
+        .set(p::osc(1, p::OSC_ON), 1.0)
+        .set(p::osc(1, p::POS), 0.0)
+        .octave(1, 2)
+        .unison(1, 1, 0.0, 0.0)
+        .set(p::osc(1, p::LEVEL), 0.35)
+        .filter(0, ft::COMB_PLUS, 440.0, 0.7)
+        .set(p::filter(0, p::F_KEY), 1.0)
+        .set(p::filter(0, p::F_MIX), 0.5)
+        .env(0, 0.001, 0.22, 0.0, 0.18)
+        .set(p::env(0, p::E_D_CURVE), 0.8)
+        .route("Random", "Pan", 0.9)
+        .set(p::slot(0, p::S_BIPOLAR), 1.0)
+        .route("Random", "Osc 1 position", 0.3)
+        .set(p::VOLUME, 0.7)
+        .done()
+}
+
+/// The opposite of the riser: falls three octaves over two bars, FM-warped
+/// and filtering away. The breath before a drop.
+fn downlifter() -> &'static [(usize, f32)] {
+    B::new()
+        .table(0, "Sweep")
+        .set(p::osc(0, p::POS), 1.0)
+        .unison(0, 7, 0.3, 1.0)
+        .set(p::osc(0, p::WARP_MODE), 6.0)
+        .set(p::NOISE_ON, 1.0)
+        .set(p::NOISE_COLOR, 0.3)
+        .set(p::NOISE_LEVEL, 0.3)
+        .filter(0, ft::LOW12, 12_000.0, 0.25)
+        .env(0, 0.005, 1.0, 1.0, 0.8)
+        .lfo(0, "2 bars", 0.5)
+        .lfo_mode(0, 2.0)
+        .shape(0, &[(0.0, 0.0, -0.5), (1.0, 1.0, 0.0)])
+        .route("LFO 1", "Pitch", -1.0)
+        .route("LFO 1", "Filter 1 cutoff", -0.6)
+        .route("LFO 1", "Osc 1 warp", 0.6)
+        .route("LFO 1", "Osc 1 position", -0.8)
+        .route("LFO 1", "Noise level", -0.8)
         .set(p::VOLUME, 0.35)
         .done()
 }

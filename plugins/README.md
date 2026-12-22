@@ -30,7 +30,7 @@ Rules, so plugins never step on each other:
 | `synth/` | subtractive synth | plugin |
 | `sampler/` | one sample across the keyboard | plugin |
 | `drums/` | kick, snare, clap, hi-hat | plugin |
-| `effects/` | EQ, filter, compressor, delay, reverb, pump | plugin |
+| `effects/` | EQ, filter, compressor, delay, reverb, pump, limiter, chorus, drive, stutter | plugin |
 | `shared-look/` | not a plugin: the frozen look Fluttersine and Chrysalis share | |
 
 Only Octavia has a `core/`, because it was built outside Lyra from the

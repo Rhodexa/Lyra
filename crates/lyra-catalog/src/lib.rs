@@ -52,9 +52,14 @@ pub fn groups(id: &str) -> &'static [ParamGroup] {
     info(id).map_or(&[], |i| i.groups)
 }
 
-/// Default parameter values for an instrument id (empty if unknown).
+/// Default parameter values for an instrument or effect id (empty if unknown).
 pub fn default_params(id: &str) -> Vec<f32> {
-    lyra_plugin::default_params(params(id))
+    lyra_plugin::default_params(any(id).map_or(&[], |i| i.params))
+}
+
+/// An instrument or an effect, by id (presets belong to both).
+fn any(id: &str) -> Option<&'static PluginInfo> {
+    info(id).or_else(|| effects::info(id))
 }
 
 /// A preset of a known instrument, ready to load.
@@ -78,9 +83,9 @@ impl Preset {
     }
 }
 
-/// One instrument's presets.
+/// One instrument's (or effect's) presets.
 pub fn presets_for(instrument: &str) -> Vec<Preset> {
-    info(instrument).map_or_else(Vec::new, |i| {
+    any(instrument).map_or_else(Vec::new, |i| {
         i.presets.iter().map(|&(name, values)| Preset { name, instrument: i.id, values }).collect()
     })
 }
@@ -152,6 +157,33 @@ mod tests {
         assert!(!groups("lyra.fluttersine").is_empty() && groups("lyra.kick").is_empty());
         assert!(presets_for("lyra.synth").len() > 3 && presets_for("lyra.fluttersine").len() > 3);
         assert!(presets_for("lyra.chrysalis").len() >= 7 && !groups("lyra.chrysalis").is_empty());
+    }
+
+    /// A preset may only set parameters that exist, within their range
+    /// (choices to one of their labels), and names are unique per plugin.
+    #[test]
+    fn every_preset_is_in_range() {
+        let all: Vec<&PluginInfo> = instruments().iter().copied().chain(effects::all()).collect();
+        for e in &all {
+            for (k, &(name, values)) in e.presets.iter().enumerate() {
+                assert!(!e.presets[..k].iter().any(|o| o.0 == name), "{}: \"{name}\" twice", e.id);
+                for &(id, v) in values {
+                    let p = e.params.iter().find(|p| p.id as usize == id);
+                    let p = p.unwrap_or_else(|| panic!("{} \"{name}\": no parameter {id}", e.id));
+                    assert!(v >= p.min && v <= p.max, "{} \"{name}\": {} = {v} is out of range", e.id, p.name);
+                    if !p.labels.is_empty() {
+                        assert!(
+                            v.fract() == 0.0 && (v as usize) < p.labels.len(),
+                            "{} \"{name}\": {} = {v}",
+                            e.id,
+                            p.name
+                        );
+                    }
+                }
+            }
+        }
+        assert!(presets_for("lyra.stutter").len() > 3, "effects have presets too");
+        assert_eq!(default_params("lyra.stutter").len(), effects::params("lyra.stutter").len());
     }
 
     /// Saved projects find their plugins by id string and store knob values

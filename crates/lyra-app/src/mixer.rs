@@ -531,6 +531,14 @@ pub fn effect_editor(ui: &mut Ui, p: &mut Project, h: &mut History, t: usize, i:
             p.mixer[t].effects[i].bypass ^= true;
         }
         ui.label(RichText::new(format!("slot {}", i + 1)).small().color(theme::TEXT_DIM));
+        // Factory presets and yours, and "Save as".
+        ui.add_space(8.0);
+        if let Some(crate::user_presets::Picked::Load(e)) =
+            crate::user_presets::picker(ui, &slot.effect, &slot.params, 160.0)
+        {
+            h.checkpoint(p);
+            p.mixer[t].effects[i].params = e.params;
+        }
     });
     ui.add_space(4.0);
     let infos = lyra_catalog::effects::params(&slot.effect);

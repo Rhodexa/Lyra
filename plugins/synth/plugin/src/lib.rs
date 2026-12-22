@@ -152,6 +152,40 @@ pub const PRESETS: &[Preset] = &[
             (s::LEVEL, 0.9),
         ],
     ),
+    (
+        // A game console's square, plucked: bright, short, no filter at all.
+        "Chip Square Pluck",
+        &[
+            (s::WAVE, 1.0),
+            (s::CUTOFF, 18_000.0),
+            (s::RESO, 0.0),
+            (s::ENV_AMT, 0.0),
+            (s::ATTACK, 0.001),
+            (s::DECAY, 0.15),
+            (s::SUSTAIN, 0.25),
+            (s::RELEASE, 0.05),
+            (s::KEYTRACK, 0.0),
+            (s::LEVEL, 0.45),
+        ],
+    ),
+    (
+        // Funk bass that squelches: a resonant filter snapping open on every note.
+        "Squelch Bass",
+        &[
+            (s::WAVE, 1.0),
+            (s::OCTAVE, 1.0),
+            (s::SUB, 0.5),
+            (s::CUTOFF, 260.0),
+            (s::RESO, 0.65),
+            (s::ENV_AMT, 0.75),
+            (s::F_DECAY, 0.14),
+            (s::F_SUSTAIN, 0.05),
+            (s::DECAY, 0.3),
+            (s::SUSTAIN, 0.75),
+            (s::RELEASE, 0.06),
+            (s::LEVEL, 0.7),
+        ],
+    ),
 ];
 
 pub mod p {

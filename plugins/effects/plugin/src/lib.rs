@@ -12,34 +12,37 @@
 //! | `lyra.pump` | beat-synced ducking: the house "sidechain" breathing |
 //! | `lyra.limiter` | look-ahead brickwall: nothing passes the ceiling (1.5 ms latency) |
 //! | `lyra.chorus` | two modulated delays, a quarter cycle apart: width and shimmer |
-//! | `lyra.drive` | saturation: soft, hard, fold, or bit-crush, with a tone control |
+//! | `lyra.drive` | saturation: soft, hard, fold, or bit-crush, a tone control and a sample-rate crusher |
+//! | `lyra.stutter` | beat-locked glitches: repeat a slice, play backwards, or tape-stop, on a chosen beat |
 
 use lyra_dsp::{tau_coeff, Biquad, FilterKind};
-use lyra_plugin::{Curve, ParamInfo, Plugin, PluginInfo, ProcessContext, Transport};
+use lyra_plugin::{Curve, ParamInfo, Plugin, PluginInfo, Preset, ProcessContext, Transport};
 use std::f32::consts::{PI, TAU};
 
 use Curve::{Exponential as Exp, Linear as Lin};
 
 /// The effects, as Lyra lists them.
 pub const PLUGINS: &[PluginInfo] = &[
-    effect("lyra.eq", "EQ", &EQ_PARAMS, || Box::new(Eq::new())),
-    effect("lyra.filter", "Filter", &FILTER_PARAMS, || Box::new(Filter::new())),
-    effect("lyra.compressor", "Compressor", &COMP_PARAMS, || Box::new(Comp::new())),
-    effect("lyra.delay", "Delay", &DELAY_PARAMS, || Box::new(Delay::new())),
-    effect("lyra.reverb", "Reverb", &REVERB_PARAMS, || Box::new(Reverb::new())),
-    effect("lyra.pump", "Pump", &PUMP_PARAMS, || Box::new(Pump::new())),
-    effect("lyra.limiter", "Limiter", &LIMITER_PARAMS, || Box::new(Limiter::new())),
-    effect("lyra.chorus", "Chorus", &CHORUS_PARAMS, || Box::new(Chorus::new())),
-    effect("lyra.drive", "Drive", &DRIVE_PARAMS, || Box::new(Drive::new())),
+    effect("lyra.eq", "EQ", &EQ_PARAMS, EQ_PRESETS, || Box::new(Eq::new())),
+    effect("lyra.filter", "Filter", &FILTER_PARAMS, FILTER_PRESETS, || Box::new(Filter::new())),
+    effect("lyra.compressor", "Compressor", &COMP_PARAMS, COMP_PRESETS, || Box::new(Comp::new())),
+    effect("lyra.delay", "Delay", &DELAY_PARAMS, DELAY_PRESETS, || Box::new(Delay::new())),
+    effect("lyra.reverb", "Reverb", &REVERB_PARAMS, REVERB_PRESETS, || Box::new(Reverb::new())),
+    effect("lyra.pump", "Pump", &PUMP_PARAMS, PUMP_PRESETS, || Box::new(Pump::new())),
+    effect("lyra.limiter", "Limiter", &LIMITER_PARAMS, &[], || Box::new(Limiter::new())),
+    effect("lyra.chorus", "Chorus", &CHORUS_PARAMS, CHORUS_PRESETS, || Box::new(Chorus::new())),
+    effect("lyra.drive", "Drive", &DRIVE_PARAMS, DRIVE_PRESETS, || Box::new(Drive::new())),
+    effect("lyra.stutter", "Stutter", &STUTTER_PARAMS, STUTTER_PRESETS, || Box::new(Stutter::new())),
 ];
 
 const fn effect(
     id: &'static str,
     name: &'static str,
     params: &'static [ParamInfo],
+    presets: &'static [Preset],
     create: fn() -> Box<dyn Plugin>,
 ) -> PluginInfo {
-    PluginInfo { id, name, melodic: false, params, groups: &[], presets: &[], create }
+    PluginInfo { id, name, melodic: false, params, groups: &[], presets, create }
 }
 
 fn db(v: f32) -> f32 {
@@ -732,29 +735,46 @@ effect_plugin!(Chorus, "Chorus", CHORUS_PARAMS);
 
 // ─────────────────────────────── Drive ───────────────────────────────
 
-pub static DRIVE_PARAMS: [ParamInfo; 5] = [
+pub static DRIVE_PARAMS: [ParamInfo; 6] = [
     ParamInfo::choice(0, "Shape", &["Soft", "Hard", "Fold", "Crush"], 0),
     ParamInfo::new(1, "Drive", 0.0, 36.0, 12.0, "dB", Lin),
     ParamInfo::new(2, "Tone", 500.0, 20_000.0, 12_000.0, "Hz", Exp),
     ParamInfo::new(3, "Mix", 0.0, 1.0, 1.0, "%", Lin),
     ParamInfo::new(4, "Output", -24.0, 6.0, -6.0, "dB", Lin),
+    ParamInfo::new(5, "Rate", 1000.0, 48_000.0, 48_000.0, "Hz", Exp),
 ];
+
+/// At or above this, "Rate" is off (every sample passes).
+const RATE_OFF: f32 = 47_000.0;
 
 /// Saturation. Soft is tanh, hard clips at ±1, fold mirrors the wave back
 /// (sin), crush keeps fewer bits the harder you drive (16 down to 3). Then a
 /// gentle low-pass ("Tone") tames the fizz, and Mix blends the dry signal.
-/// No oversampling: the hard shapes alias a little, which suits grit.
+/// "Rate" holds each sample for a while first (sample-and-hold), as an old
+/// console or sampler running at 8 or 16 kHz would: the metallic fizz of
+/// chip music. No oversampling: the hard shapes alias a little, which suits grit.
 pub struct Drive {
     p: Vec<f32>,
     sr: f32,
     dirty: bool,
     tone: [f32; 2],
     tone_k: f32,
+    /// Sample-and-hold: how far into the held sample (0..1), and what it holds.
+    hold_phase: f32,
+    held: [f32; 2],
 }
 
 impl Drive {
     fn new() -> Self {
-        Self { p: lyra_plugin::default_params(&DRIVE_PARAMS), sr: 48_000.0, dirty: true, tone: [0.0; 2], tone_k: 0.0 }
+        Self {
+            p: lyra_plugin::default_params(&DRIVE_PARAMS),
+            sr: 48_000.0,
+            dirty: true,
+            tone: [0.0; 2],
+            tone_k: 0.0,
+            hold_phase: 1.0,
+            held: [0.0; 2],
+        }
     }
     fn prepare(&mut self) {}
     fn update(&mut self) {
@@ -768,13 +788,23 @@ impl Drive {
         let (mix, out) = (self.p[3], db(self.p[4]));
         // Crush: 16 bits at no drive, 3 at full.
         let steps = 2f32.powf(16.0 - 13.0 * self.p[1] / 36.0) * 0.5;
+        let hold_step = if self.p[5] >= RATE_OFF { 1.0 } else { (self.p[5] / self.sr).min(1.0) };
         for i in 0..l.len() {
+            self.hold_phase += hold_step;
+            let take = self.hold_phase >= 1.0;
+            if take {
+                self.hold_phase -= self.hold_phase.floor();
+            }
             for (side, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
-                let d = *x * drive;
+                if take {
+                    self.held[side] = *x;
+                }
+                let held = self.held[side];
+                let d = held * drive;
                 let y = match shape {
                     1 => d.clamp(-1.0, 1.0),
                     2 => (d * std::f32::consts::FRAC_PI_2).sin(),
-                    3 => (*x * steps).round() / steps,
+                    3 => (held * steps).round() / steps,
                     _ => d.tanh(),
                 };
                 self.tone[side] += (y - self.tone[side]) * self.tone_k;
@@ -785,6 +815,265 @@ impl Drive {
     fn on_transport(&mut self, _: Transport) {}
 }
 effect_plugin!(Drive, "Drive", DRIVE_PARAMS);
+
+// ─────────────────────────────── Stutter ───────────────────────────────
+
+/// Slice lengths, in ticks (96 per quarter note).
+const STUTTER_SLICES: [f64; 7] = [96.0, 48.0, 32.0, 24.0, 16.0, 12.0, 6.0];
+/// When it glitches: (period, window) in ticks. The window is the end of
+/// each period, so "the last beat of 4 bars" is the beat before bar 5.
+const STUTTER_WHEN: [(f64, f64); 8] = [
+    (96.0, 96.0),
+    (192.0, 96.0),
+    (384.0, 96.0),
+    (384.0, 192.0),
+    (768.0, 96.0),
+    (1536.0, 96.0),
+    (1536.0, 192.0),
+    (1536.0, 384.0),
+];
+/// Seconds of audio kept: a reverse reads back up to a whole window at up
+/// to 4× speed, behind a window of up to one bar.
+const STUTTER_SECONDS: f32 = 16.0;
+
+pub static STUTTER_PARAMS: [ParamInfo; 6] = [
+    ParamInfo::choice(0, "Kind", &["Repeat", "Reverse", "Tape stop"], 0),
+    ParamInfo::choice(1, "Slice", &["1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/64"], 3),
+    ParamInfo::choice(
+        2,
+        "When",
+        &[
+            "Every beat",
+            "Every 2nd beat",
+            "Last beat of the bar",
+            "Last 2 beats of the bar",
+            "Last beat of 2 bars",
+            "Last beat of 4 bars",
+            "Last 2 beats of 4 bars",
+            "Last bar of 4",
+        ],
+        2,
+    ),
+    ParamInfo::new(3, "Pitch", -24.0, 24.0, 0.0, "st", Lin),
+    ParamInfo::new(4, "Fade", 0.0, 1.0, 0.0, "%", Lin),
+    ParamInfo::new(5, "Mix", 0.0, 1.0, 1.0, "%", Lin),
+];
+
+/// Glitch hop's edits, locked to the song so they land on the beat: at the
+/// chosen moment the sound is taken over by
+///
+/// * **Repeat**: the window's first slice plays, then repeats until the
+///   window ends ("Pitch" glides the repeats up or down on the way, "Fade"
+///   makes each one quieter);
+/// * **Reverse**: what just played, backwards (sped up or slowed by "Pitch");
+/// * **Tape stop**: the sound slows to a halt, as a turntable switched off.
+///
+/// Only while the song plays. Automate "Mix" to glitch only in some parts.
+pub struct Stutter {
+    p: Vec<f32>,
+    sr: f32,
+    dirty: bool,
+    t: Transport,
+    buf: [Vec<f32>; 2],
+    write: usize,
+    /// In the window now, where it began in the buffer, samples since then.
+    on: bool,
+    /// Which period the song is in (to start each "every beat" afresh).
+    cycle: i64,
+    /// This window began after dry sound (not straight after another window).
+    from_dry: bool,
+    anchor: usize,
+    elapsed: f64,
+    /// Repeat / reverse: read position (samples) within the slice or window,
+    /// and which repeat this is.
+    phase: f64,
+    repeat: u32,
+    /// How much the glitch has the output (0..1), smoothed against clicks.
+    gate: f32,
+}
+
+impl Stutter {
+    fn new() -> Self {
+        Self {
+            p: lyra_plugin::default_params(&STUTTER_PARAMS),
+            sr: 48_000.0,
+            dirty: true,
+            t: Transport::default(),
+            buf: [Vec::new(), Vec::new()],
+            write: 0,
+            on: false,
+            cycle: 0,
+            from_dry: true,
+            anchor: 0,
+            elapsed: 0.0,
+            phase: 0.0,
+            repeat: 0,
+            gate: 0.0,
+        }
+    }
+    fn prepare(&mut self) {
+        let len = (self.sr * STUTTER_SECONDS) as usize;
+        self.buf = [vec![0.0; len], vec![0.0; len]];
+        self.write = 0;
+        self.on = false;
+        self.gate = 0.0;
+    }
+    fn update(&mut self) {}
+    /// The buffer at `pos` samples after the window's start (negative = before it), interpolated.
+    fn at(&self, pos: f64) -> (f32, f32) {
+        let len = self.buf[0].len();
+        let x = (self.anchor as f64 + pos).rem_euclid(len as f64);
+        let i0 = (x as usize) % len;
+        let i1 = (i0 + 1) % len;
+        let f = x.fract() as f32;
+        let lerp = |b: &Vec<f32>| b[i0] + (b[i1] - b[i0]) * f;
+        (lerp(&self.buf[0]), lerp(&self.buf[1]))
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let len = self.buf[0].len();
+        if len == 0 {
+            return;
+        }
+        let kind = self.p[0].round() as u8;
+        let samples_per_tick = 60.0 / (self.t.tempo.max(20.0) * 96.0) * self.sr as f64;
+        let (period, window) = STUTTER_WHEN[(self.p[2].round() as usize).min(STUTTER_WHEN.len() - 1)];
+        let limit = len as f64 / 4.0;
+        let slice = (STUTTER_SLICES[(self.p[1].round() as usize).min(STUTTER_SLICES.len() - 1)] * samples_per_tick)
+            .clamp(32.0, limit);
+        let win = (window * samples_per_tick).clamp(1.0, limit);
+        let (pitch, fade, mix) = (self.p[3] as f64, self.p[4], self.p[5]);
+        // 2 ms against clicks: the gate's glide and each slice's edges.
+        let glide = 1.0 - (-1.0 / (0.002 * self.sr)).exp();
+        let edge = (0.002 * self.sr as f64).min(slice / 4.0);
+        for i in 0..l.len() {
+            self.buf[0][self.write] = l[i];
+            self.buf[1][self.write] = r[i];
+            let pos = self.t.position + i as f64 / samples_per_tick;
+            let inside = self.t.playing && pos.rem_euclid(period) >= period - window;
+            // A new window: entering one, or (when the window is the whole
+            // period, as "every beat") crossing into the next period.
+            let cycle = (pos / period).floor() as i64;
+            if inside && (!self.on || cycle != self.cycle) {
+                (self.anchor, self.elapsed, self.phase, self.repeat) = (self.write, 0.0, 0.0, 0);
+                self.from_dry = self.gate < 0.5;
+            }
+            self.on = inside;
+            self.cycle = cycle;
+            self.gate += (inside as u8 as f32 * mix - self.gate) * glide;
+            if self.gate > 1e-4 {
+                let progress = (self.elapsed / win).min(1.0);
+                let rate = 2f64.powf(pitch * progress / 12.0);
+                let (wet, gain) = match kind {
+                    // Reverse: back from the window's start.
+                    1 => {
+                        self.phase = (self.phase + rate).min(limit * 2.0);
+                        let g = (self.phase / edge).min(1.0) as f32;
+                        (self.at(-self.phase), g)
+                    }
+                    // Tape stop: the read head slows to nothing over the window.
+                    2 => {
+                        let speed = (1.0 - progress).powf(1.5);
+                        let g = ((1.0 - progress) * 4.0).min(1.0) as f32;
+                        let wet = self.at(self.phase);
+                        self.phase += speed;
+                        (wet, g)
+                    }
+                    // Repeat: the first slice plays as it comes, then again and again.
+                    _ => {
+                        let wet = self.at(self.phase);
+                        // Each slice fades in and out at its edges, except where the
+                        // window starts after dry sound: that is the live sound, already playing.
+                        let edges = (self.phase / edge).min((slice - self.phase) / edge).clamp(0.0, 1.0) as f32;
+                        let g = if self.from_dry && self.elapsed < edge { 1.0 } else { edges };
+                        let g = g * (1.0 - fade).powi(self.repeat as i32);
+                        self.phase += if self.repeat == 0 { 1.0 } else { rate };
+                        if self.phase >= slice {
+                            self.phase -= slice;
+                            self.repeat += 1;
+                        }
+                        (wet, g)
+                    }
+                };
+                l[i] += (wet.0 * gain - l[i]) * self.gate;
+                r[i] += (wet.1 * gain - r[i]) * self.gate;
+            }
+            self.elapsed += 1.0;
+            self.write = (self.write + 1) % len;
+        }
+    }
+    fn on_transport(&mut self, t: Transport) {
+        self.t = t;
+    }
+}
+effect_plugin!(Stutter, "Stutter", STUTTER_PARAMS);
+
+// ─────────────────────────────── Presets ───────────────────────────────
+
+const EQ_PRESETS: &[Preset] = &[
+    ("Bass: cut the mud", &[(0, 35.0), (2, -4.0), (3, 300.0)]),
+    ("Lead: bite", &[(0, 150.0), (2, 3.0), (3, 2500.0), (4, 2.0)]),
+    ("Air", &[(0, 60.0), (4, 6.0)]),
+    ("Telephone", &[(0, 500.0), (1, -12.0), (2, 9.0), (3, 1500.0), (4, -18.0)]),
+];
+
+const FILTER_PRESETS: &[Preset] = &[
+    ("Muffled (build-up start)", &[(1, 500.0), (2, 0.25)]),
+    ("Thin (high-pass)", &[(0, 1.0), (1, 700.0), (2, 0.2)]),
+    ("Resonant sweep", &[(1, 1200.0), (2, 0.75)]),
+];
+
+const COMP_PRESETS: &[Preset] = &[
+    ("Glue", &[(0, -12.0), (1, 2.0), (2, 0.02), (3, 0.2), (4, 2.0)]),
+    ("Punchy drums", &[(0, -18.0), (1, 4.0), (2, 0.015), (3, 0.08), (4, 5.0)]),
+    ("Squash", &[(0, -30.0), (1, 12.0), (2, 0.0005), (3, 0.05), (4, 12.0)]),
+];
+
+const DELAY_PRESETS: &[Preset] = &[
+    ("Dotted 8th ping-pong", &[(0, 2.0), (1, 0.4), (2, 1.0), (3, 4000.0), (4, 0.3)]),
+    ("Chip echo 1/8", &[(0, 1.0), (1, 0.3), (2, 0.0), (3, 12_000.0), (4, 0.35)]),
+    ("Dub throw 1/4", &[(0, 3.0), (1, 0.72), (2, 1.0), (3, 1600.0), (4, 0.45)]),
+    ("Slapback 1/16", &[(0, 0.0), (1, 0.1), (2, 0.0), (3, 7000.0), (4, 0.22)]),
+];
+
+const REVERB_PRESETS: &[Preset] = &[
+    ("Small room", &[(0, 0.3), (1, 0.6), (2, 0.8), (3, 0.14)]),
+    ("Big hall", &[(0, 0.9), (1, 0.35), (2, 1.0), (3, 0.3)]),
+    ("Bright plate", &[(0, 0.6), (1, 0.05), (2, 1.0), (3, 0.2)]),
+    ("Endless wash", &[(0, 0.98), (1, 0.2), (2, 1.0), (3, 0.55)]),
+];
+
+const PUMP_PRESETS: &[Preset] = &[
+    ("Glitch hop breath", &[(0, 0.7), (1, 0.5)]),
+    ("Gentle", &[(0, 0.35), (1, 0.7)]),
+    ("Hard 1/8 chop", &[(0, 0.95), (1, 0.3), (2, 1.0)]),
+    ("Half-time swell", &[(0, 0.8), (1, 0.85), (2, 2.0)]),
+];
+
+const CHORUS_PRESETS: &[Preset] = &[
+    ("Wide", &[(0, 0.4), (1, 0.6), (2, 0.015), (3, 0.5)]),
+    ("Tape wobble", &[(0, 0.9), (1, 0.35), (2, 0.006), (3, 1.0)]),
+    ("Seasick", &[(0, 3.5), (1, 0.8), (2, 0.004), (3, 1.0)]),
+];
+
+const DRIVE_PRESETS: &[Preset] = &[
+    ("Chip crunch: 8 bit, 16 kHz", &[(0, 3.0), (1, 22.2), (2, 20_000.0), (4, 0.0), (5, 16_000.0)]),
+    ("Lo-fi: 6 bit, 8 kHz", &[(0, 3.0), (1, 27.7), (2, 7000.0), (4, 0.0), (5, 8000.0)]),
+    ("Broken toy: 4 bit, 4 kHz", &[(0, 3.0), (1, 33.2), (2, 20_000.0), (3, 0.7), (4, 0.0), (5, 4000.0)]),
+    ("Warm tape", &[(0, 0.0), (1, 6.0), (2, 9000.0), (4, -3.0)]),
+    ("Bass grit", &[(0, 1.0), (1, 18.0), (2, 5000.0), (3, 0.5), (4, -8.0)]),
+    ("Fold fizz", &[(0, 2.0), (1, 14.0), (2, 14_000.0), (3, 0.6), (4, -4.0)]),
+];
+
+const STUTTER_PRESETS: &[Preset] = &[
+    ("Bar-end repeat 1/16", &[]),
+    ("Rising roll (4 bars)", &[(1, 5.0), (2, 6.0), (3, 12.0)]),
+    ("Falling roll, fading", &[(1, 1.0), (2, 4.0), (3, -12.0), (4, 0.35)]),
+    ("Triplet stammer", &[(1, 4.0), (2, 4.0)]),
+    ("Tape stop (4 bars)", &[(0, 2.0), (2, 5.0)]),
+    ("Tape stop, last bar of 4", &[(0, 2.0), (2, 7.0)]),
+    ("Reverse every 2nd beat", &[(0, 1.0), (2, 1.0), (5, 0.7)]),
+    ("Reverse rewind (4 bars)", &[(0, 1.0), (2, 6.0), (3, 12.0)]),
+];
 
 #[cfg(test)]
 mod tests {
@@ -858,6 +1147,116 @@ mod tests {
             n += 256;
         }
         out
+    }
+
+    /// Runs an effect on `input` (the same on both sides) at 120 bpm from
+    /// the song's start, in blocks of 256; returns the left side, signed.
+    fn render_signed(fx: &mut dyn Plugin, input: impl Fn(usize) -> f32, samples: usize, playing: bool) -> Vec<f32> {
+        let sr = 48_000.0;
+        let mut out = Vec::new();
+        let mut n = 0;
+        while out.len() < samples {
+            let mut l: Vec<f32> = (0..256).map(|i| input(n + i)).collect();
+            let mut r = l.clone();
+            fx.transport(Transport { tempo: 120.0, playing, position: n as f64 * 120.0 * 96.0 / 60.0 / sr as f64 });
+            fx.process(ProcessContext { sample_rate: sr, events: &[], out_l: &mut l, out_r: &mut r });
+            out.extend(l);
+            n += 256;
+        }
+        out
+    }
+
+    /// At 120 bpm and 48 kHz a beat is 24 000 samples, a bar 96 000.
+    const BEAT: usize = 24_000;
+
+    #[test]
+    fn stutter_repeats_the_first_slice_of_the_bars_last_beat() {
+        let mut fx = create("lyra.stutter").unwrap();
+        fx.activate(48_000.0);
+        // A different value at every sample, so a repeat can be recognised.
+        let input = |n: usize| ((n as f32 * 0.001).sin() + (n as f32 * 0.0137).sin()) * 0.4;
+        let out = render_signed(fx.as_mut(), input, 2 * 4 * BEAT, true);
+        let slice = BEAT / 4; // 1/16
+                              // The first three beats pass untouched.
+        for n in (0..3 * BEAT).step_by(97) {
+            assert_eq!(out[n], input(n), "sample {n}");
+        }
+        // The last beat: its first slice plays, then comes again (away from the edges).
+        let start = 3 * BEAT;
+        for k in (200..slice - 200).step_by(31) {
+            assert!((out[start + k] - input(start + k)).abs() < 1e-4, "first slice, {k}");
+            for rep in 1..4 {
+                let again = out[start + rep * slice + k];
+                assert!((again - input(start + k)).abs() < 1e-4, "repeat {rep}, {k}: {again}");
+            }
+        }
+        // The next bar is untouched again (after the 2 ms glide back).
+        for n in (4 * BEAT + 1500..7 * BEAT).step_by(97) {
+            assert!((out[n] - input(n)).abs() < 1e-6, "sample {n}");
+        }
+    }
+
+    #[test]
+    fn stutter_does_nothing_while_stopped_and_every_kind_stays_finite() {
+        let input = |n: usize| (n as f32 * 0.05).sin() * 0.8;
+        let mut fx = create("lyra.stutter").unwrap();
+        fx.activate(48_000.0);
+        let out = render_signed(fx.as_mut(), input, 4 * BEAT, false);
+        assert!(out.iter().enumerate().all(|(n, x)| *x == input(n)), "stopped: untouched");
+        for (name, values) in STUTTER_PRESETS {
+            let mut fx = create("lyra.stutter").unwrap();
+            fx.activate(48_000.0);
+            for &(id, v) in *values {
+                fx.set_param(id as u32, v);
+            }
+            let out = render_signed(fx.as_mut(), input, 5 * 16 * BEAT / 4, true);
+            assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0), "{name}");
+            let changed = out.iter().enumerate().filter(|(n, x)| (**x - input(*n)).abs() > 1e-3).count();
+            assert!(changed > BEAT / 4, "{name}: it never glitched ({changed} samples changed)");
+        }
+    }
+
+    #[test]
+    fn every_beat_grabs_a_new_slice_each_beat() {
+        let mut fx = create("lyra.stutter").unwrap();
+        fx.activate(48_000.0);
+        fx.set_param(2, 0.0);
+        let input = |n: usize| ((n as f32 * 0.001).sin() + (n as f32 * 0.0137).sin()) * 0.4;
+        let out = render_signed(fx.as_mut(), input, 3 * BEAT, true);
+        for beat in 1..3 {
+            let k = beat * BEAT + BEAT / 4 + 500; // the second slice of the beat
+            assert!((out[k] - input(beat * BEAT + 500)).abs() < 1e-4, "beat {beat} repeats its own slice");
+        }
+    }
+
+    #[test]
+    fn a_tape_stop_slows_to_silence() {
+        let mut fx = create("lyra.stutter").unwrap();
+        fx.activate(48_000.0);
+        fx.set_param(0, 2.0);
+        let input = |n: usize| (n as f32 * 2.0 * PI * 440.0 / 48_000.0).sin() * 0.5;
+        let out = render_signed(fx.as_mut(), input, 4 * BEAT, true);
+        // Zero crossings per 1000 samples: fewer and fewer as the tape slows.
+        let crossings =
+            |from: usize| out[from..from + 1000].windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+        let (early, late) = (crossings(3 * BEAT + 1000), crossings(3 * BEAT + 18_000));
+        assert!(early > late + 4, "it slows down: {early} then {late} crossings");
+        let end = out[4 * BEAT - 1500..4 * BEAT - 200].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(end < 0.1, "and fades out before the bar ends ({end})");
+    }
+
+    #[test]
+    fn drive_rate_holds_each_sample() {
+        let mut fx = create("lyra.drive").unwrap();
+        fx.activate(48_000.0);
+        for (id, v) in [(0, 3.0), (1, 0.0), (2, 20_000.0), (4, 0.0), (5, 4000.0)] {
+            fx.set_param(id, v);
+        }
+        let input = |n: usize| (n as f32 * 0.01).sin() * 0.5;
+        let out = render_signed(fx.as_mut(), input, 4800, true);
+        // 4 kHz at 48 kHz: each value held for 12 samples.
+        let changes = out.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!((390..=410).contains(&changes), "{changes} steps in 4800 samples");
     }
 
     #[test]
