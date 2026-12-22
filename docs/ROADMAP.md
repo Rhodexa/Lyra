@@ -203,7 +203,7 @@ switch) · arrangement and song mode, on the shared timeline.
 Projects (`.lyra`, readable JSON, backup every 30 s and on quit, reopen the
 last one) · mixer (master + 16 inserts, routing, 8 effect slots, meters) ·
 built-in effects (EQ, filter, compressor, delay, reverb, pump, limiter,
-chorus, drive with a sample-rate crusher, stutter; factory presets for most) · WAV and stem export, `lyra --render` · Export data (MIDI,
+chorus, drive with a sample-rate crusher, stutter, reverb with pre-delay, cuts, duck and freeze; factory presets for most) · WAV and stem export, `lyra --render` · Export data (MIDI,
 song sheet, mix measurements, spectrogram) · Fluttersine (6-operator FM,
 tabbed editor, LFOs, mod envelopes, mod slots, stereo) · Chrysalis
 (wavetable: two table oscillators, warps, unison ×16, filters, 4 envelopes,

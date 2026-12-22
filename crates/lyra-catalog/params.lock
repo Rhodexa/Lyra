@@ -879,3 +879,8 @@ lyra.stutter	2	When
 lyra.stutter	3	Pitch
 lyra.stutter	4	Fade
 lyra.stutter	5	Mix
+lyra.reverb	4	Pre-delay
+lyra.reverb	5	Low cut
+lyra.reverb	6	High cut
+lyra.reverb	7	Duck
+lyra.reverb	8	Freeze

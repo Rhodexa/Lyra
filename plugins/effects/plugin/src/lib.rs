@@ -389,12 +389,23 @@ const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const ALLPASSES: [usize; 4] = [556, 441, 341, 225];
 const STEREO_SPREAD: usize = 23;
 
-pub static REVERB_PARAMS: [ParamInfo; 4] = [
+pub static REVERB_PARAMS: [ParamInfo; 9] = [
     ParamInfo::new(0, "Size", 0.0, 1.0, 0.7, "%", Lin),
     ParamInfo::new(1, "Damp", 0.0, 1.0, 0.45, "%", Lin),
     ParamInfo::new(2, "Width", 0.0, 1.0, 1.0, "%", Lin),
     ParamInfo::new(3, "Mix", 0.0, 1.0, 0.22, "%", Lin),
+    ParamInfo::new(4, "Pre-delay", 0.0, PREDELAY_MAX, 0.0, "s", Lin),
+    ParamInfo::new(5, "Low cut", 20.0, 2000.0, 20.0, "Hz", Exp),
+    ParamInfo::new(6, "High cut", 1000.0, 20_000.0, 20_000.0, "Hz", Exp),
+    ParamInfo::new(7, "Duck", 0.0, 1.0, 0.0, "%", Lin),
+    ParamInfo::choice(8, "Freeze", &["Off", "On"], 0),
 ];
+
+/// The longest pre-delay (seconds).
+const PREDELAY_MAX: f32 = 0.25;
+/// At or beyond these the cuts are off (no filter at all).
+const LOW_CUT_OFF: f32 = 21.0;
+const HIGH_CUT_OFF: f32 = 19_500.0;
 
 struct Comb {
     buf: Vec<f32>,
@@ -407,12 +418,27 @@ struct Allpass {
     pos: usize,
 }
 
+/// A Freeverb room (eight combs and four all-passes a side), and around it
+/// what shapes the echo without touching the dry sound: a pre-delay, low and
+/// high cuts on what goes into the room (a low cut = an open, airy space with
+/// no boom; a high cut = a dark one), ducking (the echo dips while sound
+/// comes in and blooms in the gaps) and freeze (the tail holds forever, and
+/// nothing new goes in).
 pub struct Reverb {
     p: Vec<f32>,
     sr: f32,
     dirty: bool,
     combs: [Vec<Comb>; 2],
     alls: [Vec<Allpass>; 2],
+    pre: Vec<f32>,
+    pre_pos: usize,
+    low_cut: Option<Biquad>,
+    high_cut: Option<Biquad>,
+    /// The dry sound's level (for ducking), and the duck's gain, smoothed.
+    follow: f32,
+    duck_gain: f32,
+    /// Freeze, glided over 20 ms so switching it doesn't click.
+    freeze: f32,
     /// Samples in a row with nothing coming in and nothing coming out: once
     /// that's longer than the longest delay line, the tail is over and the
     /// reverb rests (adds nothing) until sound comes in again.
@@ -431,6 +457,13 @@ impl Reverb {
             dirty: true,
             combs: [Vec::new(), Vec::new()],
             alls: [Vec::new(), Vec::new()],
+            pre: Vec::new(),
+            pre_pos: 0,
+            low_cut: None,
+            high_cut: None,
+            follow: 0.0,
+            duck_gain: 1.0,
+            freeze: 0.0,
             quiet: 0,
             longest: 0,
         }
@@ -448,23 +481,65 @@ impl Reverb {
                 .map(|&n| Allpass { buf: vec![0.0; ((n + extra) as f32 * scale) as usize], pos: 0 })
                 .collect();
         }
+        self.pre = vec![0.0; (self.sr * PREDELAY_MAX) as usize + 1];
+        self.pre_pos = 0;
         self.longest = self.combs.iter().flatten().map(|c| c.buf.len()).max().unwrap_or(0)
-            + self.alls.iter().flatten().map(|a| a.buf.len()).max().unwrap_or(0);
+            + self.alls.iter().flatten().map(|a| a.buf.len()).max().unwrap_or(0)
+            + self.pre.len();
         self.quiet = 0;
     }
-    fn update(&mut self) {}
+    fn update(&mut self) {
+        let filter = |kind, hz: f32, sr: f32, old: Option<Biquad>| {
+            let mut b = old.unwrap_or_default();
+            b.set(kind, sr, hz.min(sr * 0.45), std::f32::consts::FRAC_1_SQRT_2);
+            Some(b)
+        };
+        self.low_cut =
+            if self.p[5] > LOW_CUT_OFF { filter(FilterKind::HighPass, self.p[5], self.sr, self.low_cut) } else { None };
+        self.high_cut = if self.p[6] < HIGH_CUT_OFF {
+            filter(FilterKind::LowPass, self.p[6], self.sr, self.high_cut)
+        } else {
+            None
+        };
+    }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
-        let room = 0.7 + 0.28 * self.p[0];
-        let damp = 0.4 * self.p[1];
-        let (width, mix) = (self.p[2], self.p[3]);
-        let (wet1, wet2) = (0.5 * (1.0 + width), 0.5 * (1.0 - width));
+        let frozen = self.p[8] >= 0.5;
         // Resting (the tail is over) and still nothing coming in: nothing to add.
         let silent_in = l.iter().chain(r.iter()).all(|x| x.abs() < REVERB_SILENT);
-        if silent_in && self.quiet > self.longest {
+        if silent_in && self.quiet > self.longest && !frozen && self.freeze == 0.0 {
             return;
         }
+        let (width, mix) = (self.p[2], self.p[3]);
+        let (wet1, wet2) = (0.5 * (1.0 + width), 0.5 * (1.0 - width));
+        let pre_len = self.pre.len();
+        let delay = ((self.p[4] * self.sr) as usize).min(pre_len - 1);
+        let duck = self.p[7];
+        // The dry level follows fast (5 ms) and lets go slowly (250 ms).
+        let (attack, release) = (1.0 - (-1.0 / (0.005 * self.sr)).exp(), 1.0 - (-1.0 / (0.25 * self.sr)).exp());
+        let glide = 1.0 - (-1.0 / (0.02 * self.sr)).exp();
         for i in 0..l.len() {
-            let input = (l[i] + r[i]) * 0.015;
+            self.freeze += ((frozen as u8 as f32) - self.freeze) * glide;
+            if self.freeze < 1e-4 && !frozen {
+                self.freeze = 0.0;
+            }
+            // Frozen: the room keeps everything (no loss, no damping) and takes nothing new.
+            let room = (0.7 + 0.28 * self.p[0]) * (1.0 - self.freeze) + self.freeze;
+            let damp = 0.4 * self.p[1] * (1.0 - self.freeze);
+            let dry = (l[i] + r[i]) * 0.5;
+            let mut input = dry * 0.015;
+            if let Some(f) = &mut self.low_cut {
+                input = f.run(input);
+            }
+            if let Some(f) = &mut self.high_cut {
+                input = f.run(input);
+            }
+            self.pre[self.pre_pos] = input;
+            let input = self.pre[(self.pre_pos + pre_len - delay) % pre_len] * 2.0 * (1.0 - self.freeze);
+            self.pre_pos = (self.pre_pos + 1) % pre_len;
+            let level = dry.abs();
+            self.follow += (level - self.follow) * if level > self.follow { attack } else { release };
+            let target = 1.0 - duck * (self.follow * 4.0).min(1.0);
+            self.duck_gain += (target - self.duck_gain) * attack;
             let mut out = [0.0f32; 2];
             for ((o, combs), alls) in out.iter_mut().zip(&mut self.combs).zip(&mut self.alls) {
                 for c in combs.iter_mut() {
@@ -490,8 +565,9 @@ impl Reverb {
             let loud = input.abs().max(out[0].abs()).max(out[1].abs());
             self.quiet = if loud < REVERB_SILENT { self.quiet + 1 } else { 0 };
             let (wl, wr) = (out[0] * wet1 + out[1] * wet2, out[1] * wet1 + out[0] * wet2);
-            l[i] += wl * 3.0 * mix;
-            r[i] += wr * 3.0 * mix;
+            let gain = 3.0 * mix * self.duck_gain;
+            l[i] += wl * gain;
+            r[i] += wr * gain;
         }
     }
     fn on_transport(&mut self, _: Transport) {}
@@ -1036,10 +1112,15 @@ const DELAY_PRESETS: &[Preset] = &[
 ];
 
 const REVERB_PRESETS: &[Preset] = &[
-    ("Small room", &[(0, 0.3), (1, 0.6), (2, 0.8), (3, 0.14)]),
-    ("Big hall", &[(0, 0.9), (1, 0.35), (2, 1.0), (3, 0.3)]),
-    ("Bright plate", &[(0, 0.6), (1, 0.05), (2, 1.0), (3, 0.2)]),
+    ("Small room", &[(0, 0.3), (1, 0.6), (2, 0.8), (3, 0.14), (5, 120.0)]),
+    ("Big hall", &[(0, 0.9), (1, 0.35), (2, 1.0), (3, 0.3), (4, 0.03), (5, 150.0)]),
+    ("Bright plate", &[(0, 0.6), (1, 0.05), (2, 1.0), (3, 0.2), (5, 300.0)]),
     ("Endless wash", &[(0, 0.98), (1, 0.2), (2, 1.0), (3, 0.55)]),
+    ("Open air", &[(0, 0.88), (1, 0.1), (2, 1.0), (3, 0.35), (4, 0.04), (5, 700.0)]),
+    ("Dark cave", &[(0, 0.92), (1, 0.6), (2, 0.9), (3, 0.35), (4, 0.06), (6, 2200.0)]),
+    ("Ducked lead", &[(0, 0.82), (1, 0.3), (2, 1.0), (3, 0.4), (4, 0.08), (5, 250.0), (7, 0.8)]),
+    ("Slapback room", &[(0, 0.35), (1, 0.5), (2, 1.0), (3, 0.25), (4, 0.12), (5, 200.0)]),
+    ("Freeze", &[(0, 0.9), (1, 0.2), (2, 1.0), (3, 0.5), (5, 150.0), (8, 1.0)]),
 ];
 
 const PUMP_PRESETS: &[Preset] = &[
@@ -1257,6 +1338,70 @@ mod tests {
         // 4 kHz at 48 kHz: each value held for 12 samples.
         let changes = out.windows(2).filter(|w| w[0] != w[1]).count();
         assert!((390..=410).contains(&changes), "{changes} steps in 4800 samples");
+    }
+
+    /// The reverb's added sound (out − in) for `input`, with `set` on top of
+    /// its defaults, mix at 100 %.
+    fn reverb_wet(set: &[(u32, f32)], input: impl Fn(usize) -> f32, samples: usize) -> Vec<f32> {
+        let mut fx = create("lyra.reverb").unwrap();
+        fx.activate(48_000.0);
+        fx.set_param(3, 1.0);
+        for &(id, v) in set {
+            fx.set_param(id, v);
+        }
+        let out = render_signed(fx.as_mut(), &input, samples, false);
+        out.iter().enumerate().map(|(n, y)| y - input(n)).collect()
+    }
+
+    fn energy(x: &[f32]) -> f32 {
+        x.iter().map(|v| v * v).sum::<f32>()
+    }
+
+    #[test]
+    fn reverb_low_cut_takes_the_boom_out_of_the_echo_only() {
+        let bass = |n: usize| (n as f32 * TAU * 60.0 / 48_000.0).sin() * 0.5;
+        let open = energy(&reverb_wet(&[], bass, 48_000));
+        let cut = energy(&reverb_wet(&[(5, 1000.0)], bass, 48_000));
+        assert!(cut < open * 0.02, "a 60 Hz echo, cut at 1 kHz: {cut} of {open}");
+        let hiss = |n: usize| ((n as f32 * 0.7).sin() * (n as f32 * 1.3).sin()) * 0.5;
+        let dark = energy(&reverb_wet(&[(6, 1000.0)], hiss, 48_000));
+        assert!(dark < energy(&reverb_wet(&[], hiss, 48_000)) * 0.1, "and the high cut darkens it");
+    }
+
+    #[test]
+    fn reverb_pre_delay_holds_the_echo_back() {
+        let click = |n: usize| if n == 0 { 1.0 } else { 0.0 };
+        let first = |w: &[f32]| w.iter().position(|v| v.abs() > 1e-4).unwrap();
+        let (now, later) = (first(&reverb_wet(&[], click, 24_000)), first(&reverb_wet(&[(4, 0.1)], click, 24_000)));
+        assert_eq!(later - now, 4800, "100 ms later");
+    }
+
+    #[test]
+    fn reverb_ducks_under_the_sound_and_blooms_after() {
+        // Half a second of loud chord, then silence.
+        let chord =
+            |n: usize| if n < 24_000 { ((n as f32 * 0.05).sin() + (n as f32 * 0.063).sin()) * 0.3 } else { 0.0 };
+        let (plain, ducked) = (reverb_wet(&[], chord, 72_000), reverb_wet(&[(7, 1.0)], chord, 72_000));
+        let (during, after) = (12_000..24_000, 48_000..60_000);
+        assert!(energy(&ducked[during.clone()]) < 0.1 * energy(&plain[during]), "down while it plays");
+        assert!(energy(&ducked[after.clone()]) > 0.5 * energy(&plain[after]), "back in the gap");
+    }
+
+    #[test]
+    fn a_frozen_reverb_holds_its_tail() {
+        let burst = |n: usize| if n < 4800 { (n as f32 * 0.05).sin() * 0.5 } else { 0.0 };
+        // Freeze switched on 0.2 s in: the room keeps what it has.
+        let mut fx = create("lyra.reverb").unwrap();
+        fx.activate(48_000.0);
+        fx.set_param(3, 1.0);
+        render_signed(fx.as_mut(), burst, 9600, false);
+        fx.set_param(8, 1.0);
+        let held = render_signed(fx.as_mut(), |_| 0.0, 5 * 48_000, false);
+        let tail = |x: &[f32]| energy(&x[x.len() - 48_000..]);
+        let plain = reverb_wet(&[], burst, 9600 + 5 * 48_000);
+        assert!(tail(&held) > 1e-3, "still ringing after 5 s: {}", tail(&held));
+        assert!(tail(&held) > 1000.0 * tail(&plain), "where an unfrozen one has died away");
+        assert!(held.iter().all(|x| x.is_finite() && x.abs() < 2.0), "and it doesn't grow");
     }
 
     #[test]
