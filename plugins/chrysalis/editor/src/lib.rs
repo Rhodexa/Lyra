@@ -1078,8 +1078,8 @@ fn slot_row(ui: &mut Ui, ed: &mut Ed, k: usize, r: Rect) {
     let st = stroke(1.5, if live { VIOLET } else { TEXT_FAINT });
     p.line_segment([pos2(x0, y), pos2(x1, y)], st);
     p.add(Shape::line(vec![pos2(x1 - 4.0, y - 3.5), pos2(x1, y), pos2(x1 - 4.0, y + 3.5)], st));
-    let pitch = pitch_dest(ed.choice(at(p::S_DEST)));
-    let amount = amount_text(ed.v(at(p::S_AMT)), pitch);
+    let d = ed.choice(at(p::S_DEST));
+    let amount = amount_text(ed.v(at(p::S_AMT)), d);
     p.text(value.right_center(), Align2::RIGHT_CENTER, amount, look::font(12.0), if live { TEXT } else { TEXT_FAINT });
     caps(p, via_cap.right_center(), "via", TEXT_FAINT, Align2::RIGHT_CENTER);
     place(ui, src, ("chrys-src", k), true, |ui| {
@@ -1088,7 +1088,7 @@ fn slot_row(ui: &mut Ui, ed: &mut Ed, k: usize, r: Rect) {
     place(ui, dest, ("chrys-dest", k), true, |ui| {
         well(ui, ed, at(p::S_DEST), dest.size(), VIOLET, "Destination: what it moves")
     });
-    amount_bar(ui, ed, at(p::S_AMT), bar, if live { VIOLET } else { TEXT_FAINT }, pitch);
+    amount_bar(ui, ed, at(p::S_AMT), bar, if live { VIOLET } else { TEXT_FAINT }, d);
     let hint = "Via: a second source that scales the amount (e.g. velocity)";
     place(ui, via, ("chrys-via", k), true, |ui| well(ui, ed, at(p::S_VIA), via.size(), VIOLET, hint));
     let hint = "Bi: centre the source (−1..1), so it swings both ways around the knob";
@@ -1121,9 +1121,13 @@ fn pitch_dest(d: usize) -> bool {
     d == dest::PITCH || d == dest::osc(0, dest::O_PITCH) || d == dest::osc(1, dest::O_PITCH)
 }
 
-/// A route's amount as text: cents or semitones for pitch, else a percentage.
-fn amount_text(v: f32, pitch: bool) -> String {
-    if !pitch {
+/// A route's amount to `dest` as text: cents or semitones for pitch, cents
+/// for vibrato depth, else a percentage.
+fn amount_text(v: f32, dest: usize) -> String {
+    if dest == lyra_chrysalis::params::dest::VIB_DEPTH {
+        return format!("{:+.0} ct", 100.0 * v);
+    }
+    if !pitch_dest(dest) {
         return PARAMS[p::slot(0, p::S_AMT)].format(v);
     }
     let st = 24.0 * v;
@@ -1156,7 +1160,8 @@ fn amount_from_travel(t: f32, pitch: bool) -> f32 {
 /// A route's amount as a wide bar from the middle (−100 % … +100 %): drag
 /// sideways (Shift = fine), scroll to nudge, double-click for 0. A pitch
 /// route's bar is curved (see [`amount_travel`]).
-fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32, pitch: bool) {
+fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32, dest: usize) {
+    let pitch = pitch_dest(dest);
     let resp = ui.interact(r, Id::new(("chrys-amount", id)), Sense::click_and_drag());
     let info = &PARAMS[id];
     let reset = dbl(ui, &resp, ("amount", id));
@@ -1181,7 +1186,7 @@ fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32, pitc
     }
     let hot = resp.hovered() || resp.dragged();
     if hot {
-        readout(ui, info.name, amount_text(ed.v(id), pitch), color);
+        readout(ui, info.name, amount_text(ed.v(id), dest), color);
     }
     let p = ui.painter();
     p.rect_filled(r, cr(3), if hot { HOVER } else { SCREEN });
@@ -1199,20 +1204,69 @@ fn amount_bar(ui: &mut Ui, ed: &mut Ed, id: usize, r: Rect, color: Color32, pitc
 
 // ───────────────────────────────────────────────────────────── macros
 
-/// Four knobs; a macro is dim until a route listens to it.
+/// Four knobs, each named after what it moves (its biggest route, "+n" for
+/// the others); a macro is dim and keeps its number until a route listens.
 fn macros_panel(ui: &mut Ui, ed: &mut Ed, r: Rect) {
     let inner = panel(ui, r, "macros", VIOLET);
     let rows = flex::even_col(inner, 2, 4.0);
     for k in 0..4 {
         let cell = flex::even_row(rows[k / 2], 2, 4.0)[k % 2];
-        let src = (lyra_chrysalis::params::src::MACRO + k) as f32;
-        let routed = (0..p::SLOT_COUNT).any(|s| {
-            ed.v(p::slot(s, p::S_DEST)) >= 0.5
-                && (ed.v(p::slot(s, p::S_SRC)) == src || ed.v(p::slot(s, p::S_VIA)) == src)
-        });
-        let color = if routed { VIOLET } else { alpha(VIOLET, 0.45) };
-        let name = ["Macro 1", "Macro 2", "Macro 3", "Macro 4"][k];
-        knob_in(ui, ed, cell, p::mac(k), name, color, true, 44.0);
+        let (name, routes) = macro_label(ed, k);
+        let color = if routes.is_empty() { alpha(VIOLET, 0.45) } else { VIOLET };
+        knob_in(ui, ed, cell, p::mac(k), &name, color, true, 44.0);
+        if !routes.is_empty() {
+            ui.interact(cell, Id::new(("chrys-macro-tip", k)), Sense::hover()).on_hover_text(routes.join("\n"));
+        }
+    }
+}
+
+/// Macro `k`'s name, from the routes that listen to it, and those routes as
+/// lines of text ("Drive +50 %").
+fn macro_label(ed: &Ed, k: usize) -> (String, Vec<String>) {
+    use lyra_chrysalis::params::{src, DESTS, SOURCES};
+    let me = (src::MACRO + k) as f32;
+    let mut best: Option<(f32, usize)> = None;
+    let mut lines = Vec::new();
+    for s in 0..p::SLOT_COUNT {
+        let d = ed.choice(p::slot(s, p::S_DEST));
+        let (from, via) = (ed.v(p::slot(s, p::S_SRC)), ed.v(p::slot(s, p::S_VIA)));
+        if d == 0 || (from != me && via != me) {
+            continue;
+        }
+        let amt = ed.v(p::slot(s, p::S_AMT));
+        let line = if from == me {
+            format!("{} {}", DESTS[d], amount_text(amt, d))
+        } else {
+            format!("{} to {} {}", SOURCES[from as usize], DESTS[d], amount_text(amt, d))
+        };
+        lines.push(line);
+        if best.is_none_or(|(a, _)| amt.abs() > a) {
+            best = Some((amt.abs(), d));
+        }
+    }
+    let Some((_, d)) = best else {
+        return (format!("Macro {}", k + 1), lines);
+    };
+    let name = short_dest(DESTS[d]);
+    let more = lines.len() - 1;
+    (if more > 0 { format!("{name} +{more}") } else { name }, lines)
+}
+
+/// A destination's name short enough to sit under a knob: "Filter 1 cutoff"
+/// is "Cutoff", "Osc 2 warp" is "Warp".
+fn short_dest(d: &str) -> String {
+    let rest = ["Osc 1 ", "Osc 2 ", "Filter 1 ", "Filter 2 "].iter().find_map(|pre| d.strip_prefix(pre));
+    match (d, rest) {
+        ("Drive mix", _) => "Drive".into(),
+        ("Vibrato depth", _) => "Vibrato".into(),
+        (_, Some("level")) => format!("{} level", &d[..5]),
+        (_, Some("mix")) => "Filter mix".into(),
+        (_, Some("drive")) => "Filter drive".into(),
+        (_, Some(r)) => {
+            let mut c = r.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+        _ => d.into(),
     }
 }
 

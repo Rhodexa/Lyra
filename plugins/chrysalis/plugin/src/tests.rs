@@ -649,3 +649,47 @@ fn the_vibrato_expression_brings_vibrato_to_a_plain_patch() {
     let wobble = cents_track(&l, 440.0).iter().fold(0.0f32, |m, x| m.max(x.1.abs()));
     assert!(wobble > 25.0, "the expression wobbles it ({wobble:.1} cents)");
 }
+
+/// What a scrubbing user finds: every preset but Init has macros, and every
+/// macro, turned all the way up, still plays, keeps the level within reason
+/// and changes the sound you can hear.
+#[test]
+fn every_preset_has_macros_that_change_the_sound() {
+    let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+    let mut bad = Vec::new();
+    for (name, values) in PRESETS.iter().skip(1) {
+        let routed: Vec<usize> = (0..4)
+            .filter(|&k| {
+                let me = (crate::params::src::MACRO + k) as f32;
+                (0..p::SLOT_COUNT).any(|s| {
+                    c_param(values, p::slot(s, p::S_DEST)) > 0.5
+                        && (c_param(values, p::slot(s, p::S_SRC)) == me || c_param(values, p::slot(s, p::S_VIA)) == me)
+                })
+            })
+            .collect();
+        assert!(!routed.is_empty(), "{name}: no macros");
+        let play = |k: Option<usize>| {
+            let mut v = values.to_vec();
+            if let Some(k) = k {
+                v.push((p::mac(k), 1.0));
+            }
+            let mut c = with(&v);
+            let (l, r) = render(&mut c, &[45u8, 57, 60, 64].map(on), 1.5);
+            l.into_iter().chain(r).collect::<Vec<f32>>()
+        };
+        let base = play(None);
+        let base_rms = rms(&base);
+        for k in routed {
+            let x = play(Some(k));
+            assert!(x.iter().all(|v| v.is_finite()), "{name} macro {}: NaN/inf", k + 1);
+            let db = 20.0 * (rms(&x) / base_rms).log10();
+            let diff: Vec<f32> = x.iter().zip(&base).map(|(a, b)| a - b).collect();
+            let change = rms(&diff) / base_rms;
+            println!("{name:22} macro {}  {db:+5.1} dB  change {change:.2}", k + 1);
+            if db.abs() >= 10.0 || change <= 0.1 {
+                bad.push(format!("{name} macro {}: {db:+.1} dB, change {change:.3}", k + 1));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "macros too loud, too quiet or doing nothing:\n{}", bad.join("\n"));
+}

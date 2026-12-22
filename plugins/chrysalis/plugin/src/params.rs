@@ -233,9 +233,9 @@ pub mod src {
 
 /// Where a slot goes, and what an amount of 1 at a full source does:
 /// pitch ±24 st; cutoff ±6 oct; LFO rate ×/÷ 16; levels and volume ±100 %
-/// (of themselves); everything else its whole range.
+/// (of themselves); vibrato depth ±100 cents; everything else its whole range.
 #[rustfmt::skip]
-pub const DESTS: [&str; 37] = [
+pub const DESTS: [&str; 38] = [
     "Off", "Pitch", "Volume", "Pan",
     "Osc 1 position", "Osc 1 pitch", "Osc 1 level", "Osc 1 pan", "Osc 1 warp", "Osc 1 detune", "Osc 1 blend",
     "Osc 2 position", "Osc 2 pitch", "Osc 2 level", "Osc 2 pan", "Osc 2 warp", "Osc 2 detune", "Osc 2 blend",
@@ -243,10 +243,11 @@ pub const DESTS: [&str; 37] = [
     "Filter 1 cutoff", "Filter 1 reso", "Filter 1 drive", "Filter 1 vowel", "Filter 1 mix",
     "Filter 2 cutoff", "Filter 2 reso", "Filter 2 drive", "Filter 2 vowel", "Filter 2 mix",
     "LFO 1 rate", "LFO 2 rate", "LFO 3 rate", "LFO 4 rate",
+    "Vibrato depth",
 ];
 /// Destination indices.
 pub mod dest {
-    pub const COUNT: usize = 37;
+    pub const COUNT: usize = 38;
     pub const PITCH: usize = 1;
     pub const VOLUME: usize = 2;
     pub const PAN: usize = 3;
@@ -279,6 +280,8 @@ pub mod dest {
         FILTER + i * F_STRIDE + k
     }
     pub const LFO_RATE: usize = 33;
+    /// Added to the vibrato's depth: 1 = 100 cents (a mod wheel's job).
+    pub const VIB_DEPTH: usize = 37;
 }
 
 use Curve::{Exponential as Exp, Linear as Lin};

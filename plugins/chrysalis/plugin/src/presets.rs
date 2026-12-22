@@ -153,6 +153,28 @@ impl B {
     fn vibrato(self, cents: f32, hz: f32, bloom: f32) -> Self {
         self.set(p::VIB_DEPTH, cents).set(p::VIB_RATE, hz).set(p::VIB_BLOOM, bloom)
     }
+    /// Macro `k` (1–4) → `dest` × `amount`.
+    fn mac(self, k: usize, dest: &str, amount: f32) -> Self {
+        self.route(&format!("Macro {k}"), dest, amount)
+    }
+    /// Macro `k` scales the route `source` → `dest`: how much of it you get.
+    fn mac_via(self, k: usize, source: &str, dest: &str, amount: f32) -> Self {
+        self.route_via(source, dest, amount, &format!("Macro {k}"))
+    }
+    /// Macro `k` fades in a tanh drive the patch doesn't otherwise have,
+    /// turning the volume down as it goes so it isn't just louder.
+    fn mac_drive(self, k: usize, drive: f32) -> Self {
+        self.set(p::DIST_MODE, 1.0)
+            .set(p::DIST_DRIVE, drive)
+            .set(p::DIST_MIX, 0.0)
+            .mac(k, "Drive mix", 1.0)
+            .mac(k, "Volume", -0.45)
+    }
+    /// The last route swings both ways (Bi).
+    fn bi(self) -> Self {
+        let k = self.slots - 1;
+        self.set(p::slot(k, p::S_BIPOLAR), 1.0)
+    }
     fn mono(self, glide: f32) -> Self {
         self.set(p::MODE, 1.0).set(p::GLIDE, glide)
     }
@@ -196,6 +218,9 @@ fn growl() -> &'static [(usize, f32)] {
         .route("Macro 1", "Filter 1 mix", 0.3)
         .set(p::VOLUME, 0.63)
         .mono(0.04)
+        .mac(2, "Filter 1 vowel", 0.4)
+        .mac(3, "LFO 1 rate", 0.25)
+        .mac(4, "Sub level", 0.8)
         .done()
 }
 
@@ -230,6 +255,10 @@ fn talking_bass() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 1 vowel", 1.0)
         .set(p::VOLUME, 0.7)
         .mono(0.06)
+        .mac(1, "LFO 1 rate", 0.25)
+        .mac(2, "Drive", 0.45)
+        .mac(3, "Filter 1 reso", 0.35)
+        .mac(4, "Sub level", 0.8)
         .done()
 }
 
@@ -258,6 +287,11 @@ fn reese() -> &'static [(usize, f32)] {
         .route("LFO 1", "Osc 2 detune", 0.15)
         .set(p::VOLUME, 0.21)
         .mono(0.05)
+        .mac(1, "Osc 1 detune", 0.4)
+        .mac(1, "Osc 2 detune", 0.4)
+        .mac(2, "Filter 1 cutoff", 0.4)
+        .mac(3, "Drive", 0.5)
+        .mac_via(4, "LFO 1", "Filter 1 cutoff", 0.3)
         .done()
 }
 
@@ -279,6 +313,10 @@ fn pluck() -> &'static [(usize, f32)] {
         .env(1, 0.001, 0.25, 0.0, 0.2)
         .set(p::env(1, p::E_D_CURVE), 0.6)
         .route("Env 2", "Filter 1 cutoff", 0.55)
+        .mac_via(1, "Env 2", "Filter 1 cutoff", 0.3)
+        .mac(2, "Filter 1 reso", 0.45)
+        .mac(3, "Osc 1 detune", 0.4)
+        .mac(4, "Osc 2 level", 1.0)
         .done()
 }
 
@@ -297,6 +335,11 @@ fn supersaw_lead() -> &'static [(usize, f32)] {
         .vibrato(18.0, 5.5, 0.6)
         .set(p::VOLUME, 0.45)
         .mono(0.04)
+        .mac(1, "Osc 1 detune", 0.35)
+        .mac(1, "Osc 2 detune", 0.35)
+        .mac(2, "Vibrato depth", 0.35)
+        .mac(3, "Osc 2 level", 1.0)
+        .mac_drive(4, 0.5)
         .done()
 }
 
@@ -328,6 +371,12 @@ fn evolving_pad() -> &'static [(usize, f32)] {
         .route("LFO 1", "Osc 1 position", 0.5)
         .route("LFO 2", "Osc 2 position", 0.6)
         .route("LFO 3", "Filter 1 cutoff", 0.15)
+        .mac(1, "Filter 1 cutoff", 0.35)
+        .mac(2, "LFO 1 rate", 0.3)
+        .mac(2, "LFO 2 rate", 0.3)
+        .mac(2, "LFO 3 rate", 0.3)
+        .mac(3, "Noise level", 1.0)
+        .mac(4, "Osc 1 detune", 0.4)
         .done()
 }
 
@@ -369,6 +418,8 @@ fn monster_growl() -> &'static [(usize, f32)] {
         .route("Macro 2", "Osc 1 warp", 0.5)
         .set(p::VOLUME, 0.79)
         .mono(0.03)
+        .mac(3, "LFO 1 rate", 0.25)
+        .mac(4, "Filter 2 cutoff", 0.35)
         .done()
 }
 
@@ -400,6 +451,10 @@ fn metal_growl() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 2 cutoff", 0.2)
         .set(p::VOLUME, 0.2)
         .mono(0.03)
+        .mac(1, "Drive", 0.4)
+        .mac(2, "Filter 1 mix", 0.5)
+        .mac_via(3, "LFO 1", "Osc 1 warp", 0.3)
+        .mac(4, "LFO 1 rate", 0.25)
         .done()
 }
 
@@ -431,6 +486,10 @@ fn yoi() -> &'static [(usize, f32)] {
         .set(p::filter(0, p::F_VOWEL), 0.5)
         .set(p::VOLUME, 1.0)
         .mono(0.05)
+        .mac(1, "Drive", 0.4)
+        .mac(2, "LFO 1 rate", 0.25)
+        .mac(3, "Filter 1 reso", 0.35)
+        .mac(4, "Sub level", 0.8)
         .done()
 }
 
@@ -458,6 +517,9 @@ fn wub() -> &'static [(usize, f32)] {
         .route("Macro 1", "LFO 1 rate", 0.25)
         .set(p::VOLUME, 0.2)
         .mono(0.04)
+        .mac(2, "Filter 1 reso", 0.4)
+        .mac(3, "Filter 1 cutoff", 0.25)
+        .mac_via(4, "LFO 1", "Filter 1 cutoff", 0.3)
         .done()
 }
 
@@ -481,6 +543,10 @@ fn glitch_bass() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 1 cutoff", 0.35)
         .set(p::VOLUME, 0.34)
         .mono(0.02)
+        .mac(1, "Drive", 0.6)
+        .mac(2, "LFO 1 rate", 0.25)
+        .mac(3, "Filter 1 cutoff", 0.35)
+        .mac(4, "Sub level", 0.8)
         .done()
 }
 
@@ -511,6 +577,10 @@ fn neuro_reese() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 2 cutoff", 0.25)
         .set(p::VOLUME, 0.21)
         .mono(0.05)
+        .mac(1, "Osc 1 warp", 0.5)
+        .mac(2, "Filter 1 mix", 0.5)
+        .mac(3, "Filter 2 cutoff", 0.35)
+        .mac(4, "LFO 1 rate", 0.25)
         .done()
 }
 
@@ -533,6 +603,10 @@ fn hero_lead() -> &'static [(usize, f32)] {
         .vibrato(22.0, 5.8, 0.45)
         .set(p::VOLUME, 0.42)
         .mono(0.06)
+        .mac(1, "Osc 1 detune", 0.4)
+        .mac(2, "Vibrato depth", 0.35)
+        .mac(3, "Osc 2 level", 1.0)
+        .mac_drive(4, 0.5)
         .done()
 }
 
@@ -561,6 +635,10 @@ fn chip_lead() -> &'static [(usize, f32)] {
         .vibrato(25.0, 6.5, 0.3)
         .set(p::VOLUME, 0.32)
         .mono(0.035)
+        .mac(1, "Osc 1 position", 0.45)
+        .mac(2, "Vibrato depth", 0.4)
+        .mac(3, "Drive", 0.6)
+        .mac(4, "Osc 2 level", 1.0)
         .done()
 }
 
@@ -577,6 +655,11 @@ fn mega_saw() -> &'static [(usize, f32)] {
         .filter(0, ft::HIGH12, 150.0, 0.1)
         .env(0, 0.01, 0.5, 1.0, 0.5)
         .set(p::VOLUME, 0.4)
+        .mac(1, "Osc 1 detune", 0.4)
+        .mac(1, "Osc 2 detune", 0.4)
+        .mac(2, "Filter 1 cutoff", 0.5)
+        .mac(3, "Osc 2 level", 1.0)
+        .mac_drive(4, 0.5)
         .done()
 }
 
@@ -599,6 +682,10 @@ fn arp_pluck() -> &'static [(usize, f32)] {
         .set(p::env(1, p::E_D_CURVE), 0.7)
         .route("Env 2", "Filter 1 cutoff", 0.6)
         .set(p::VOLUME, 0.8)
+        .mac_via(1, "Env 2", "Filter 1 cutoff", 0.3)
+        .mac(2, "Osc 2 level", 1.0)
+        .mac(3, "Filter 1 reso", 0.45)
+        .mac(4, "Osc 1 detune", 0.4)
         .done()
 }
 
@@ -627,6 +714,10 @@ fn glitch_stab() -> &'static [(usize, f32)] {
         .route("LFO 1", "Osc 1 position", 0.5)
         .route("LFO 1", "Osc 2 position", 0.4)
         .set(p::VOLUME, 0.5)
+        .mac(1, "Drive", 0.6)
+        .mac(2, "LFO 1 rate", 0.25)
+        .mac_via(3, "Env 2", "Filter 1 cutoff", 0.3)
+        .mac(4, "Filter 1 reso", 0.4)
         .done()
 }
 
@@ -649,6 +740,13 @@ fn electric_keys() -> &'static [(usize, f32)] {
         .set(p::env(0, p::E_D_CURVE), 0.7)
         .route("Velocity", "Osc 1 position", 0.35)
         .set(p::VOLUME, 0.5)
+        .mac(1, "Osc 1 position", 0.3)
+        .lfo(0, "Free", 4.0)
+        .preset_shape(0, "Sine")
+        .mac_via(2, "LFO 1", "Pan", 0.7)
+        .bi()
+        .mac_drive(3, 0.45)
+        .mac(4, "Filter 1 cutoff", 0.3)
         .done()
 }
 
@@ -672,6 +770,10 @@ fn synth_piano() -> &'static [(usize, f32)] {
         .env(1, 0.001, 0.8, 0.0, 0.4)
         .route_via("Env 2", "Filter 1 cutoff", 0.55, "Velocity")
         .set(p::VOLUME, 0.6)
+        .mac(1, "Filter 1 cutoff", 0.35)
+        .mac(2, "Osc 2 level", 1.0)
+        .mac(3, "Osc 1 detune", 0.35)
+        .mac_drive(4, 0.45)
         .done()
 }
 
@@ -690,6 +792,9 @@ fn bells() -> &'static [(usize, f32)] {
         .env(0, 0.001, 3.0, 0.0, 1.5)
         .set(p::env(0, p::E_D_CURVE), 0.7)
         .set(p::VOLUME, 0.45)
+        .mac(1, "Osc 1 position", 0.35)
+        .mac(2, "Osc 2 level", 1.0)
+        .mac(3, "Osc 1 detune", 0.4)
         .done()
 }
 
@@ -713,6 +818,10 @@ fn warm_pad() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 1 cutoff", 0.15)
         .route("LFO 2", "Osc 1 detune", 0.15)
         .set(p::VOLUME, 0.4)
+        .mac(1, "Filter 1 cutoff", 0.4)
+        .mac(2, "Osc 1 detune", 0.4)
+        .mac(3, "Filter 1 reso", 0.4)
+        .mac_via(4, "LFO 1", "Filter 1 cutoff", 0.3)
         .done()
 }
 
@@ -738,6 +847,10 @@ fn glass_pad() -> &'static [(usize, f32)] {
         .route("LFO 1", "Osc 1 position", 0.3)
         .route("LFO 2", "Osc 2 position", 0.3)
         .set(p::VOLUME, 0.72)
+        .mac(1, "Filter 1 cutoff", 0.4)
+        .mac(2, "Osc 2 level", 1.0)
+        .mac(3, "Osc 1 detune", 0.4)
+        .mac(4, "Filter 1 reso", 0.5)
         .done()
 }
 
@@ -761,6 +874,9 @@ fn riser() -> &'static [(usize, f32)] {
         .route("LFO 1", "Pitch", 0.5)
         .route("LFO 1", "Noise level", 0.8)
         .set(p::VOLUME, 0.35)
+        .mac(1, "LFO 1 rate", 0.25)
+        .mac(2, "Osc 1 detune", 0.4)
+        .mac(3, "Filter 1 reso", 0.4)
         .done()
 }
 
@@ -782,6 +898,8 @@ fn pew() -> &'static [(usize, f32)] {
         .set(p::env(1, p::E_D_CURVE), 0.4)
         .route("Env 2", "Pitch", 1.0)
         .set(p::VOLUME, 0.8)
+        .mac(1, "Drive", 0.4)
+        .mac(2, "Osc 1 position", 0.4)
         .done()
 }
 
@@ -799,6 +917,7 @@ fn coin() -> &'static [(usize, f32)] {
         .shape(0, &[(0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (0.5, 1.0, 0.0), (1.0, 1.0, 0.0)])
         .route("LFO 1", "Pitch", 5.0 / 24.0)
         .set(p::VOLUME, 0.8)
+        .mac(1, "Osc 1 position", 0.45)
         .done()
 }
 
@@ -823,6 +942,8 @@ fn power_up() -> &'static [(usize, f32)] {
         .route("LFO 2", "Pitch", 0.012)
         .set(p::slot(1, p::S_BIPOLAR), 1.0)
         .set(p::VOLUME, 0.45)
+        .mac(1, "Drive", 0.6)
+        .mac(2, "Osc 1 position", 0.4)
         .done()
 }
 
@@ -863,6 +984,11 @@ fn boing() -> &'static [(usize, f32)] {
         .set(p::VOLUME, 1.0)
         .mono(0.05)
         .set(p::GLIDE_MODE, 1.0)
+        .mac_via(1, "LFO 1", "Pitch", 0.25)
+        .bi()
+        .mac(2, "Filter 1 vowel", 0.4)
+        .mac(3, "Vibrato depth", 0.35)
+        .mac(4, "Filter 1 mix", 0.4)
         .done()
 }
 
@@ -888,6 +1014,10 @@ fn sing() -> &'static [(usize, f32)] {
         .route_via("LFO 1", "Filter 1 vowel", 0.08, "Env 2")
         .set(p::VOLUME, 1.9)
         .mono(0.09)
+        .mac(1, "Filter 1 vowel", 0.5)
+        .mac(2, "Vibrato depth", 0.35)
+        .mac(3, "Osc 1 position", 0.4)
+        .mac(4, "Osc 2 level", 1.0)
         .done()
 }
 
@@ -915,6 +1045,10 @@ fn scoop_saw() -> &'static [(usize, f32)] {
         .set(p::VOLUME, 0.4)
         .mono(0.08)
         .set(p::GLIDE_MODE, 1.0)
+        .mac_via(1, "Env 3", "Pitch", -2.5 / 24.0)
+        .mac(2, "Vibrato depth", 0.35)
+        .mac(3, "Filter 1 cutoff", 0.35)
+        .mac(4, "Osc 1 detune", 0.35)
         .done()
 }
 
@@ -947,6 +1081,9 @@ fn screech() -> &'static [(usize, f32)] {
         .route("Macro 1", "Drive", 0.3)
         .set(p::VOLUME, 0.25)
         .mono(0.03)
+        .mac(2, "LFO 1 rate", 0.25)
+        .mac(3, "Filter 1 cutoff", 0.3)
+        .mac(4, "Vibrato depth", 0.5)
         .done()
 }
 
@@ -974,6 +1111,10 @@ fn funk_wah() -> &'static [(usize, f32)] {
         .route("Env 2", "Filter 1 cutoff", 0.15)
         .set(p::VOLUME, 0.22)
         .mono(0.05)
+        .mac_via(1, "Env 2", "Filter 1 cutoff", 0.3)
+        .mac(2, "Filter 1 reso", 0.2)
+        .mac(3, "Drive", 0.5)
+        .mac(4, "Sub level", 0.8)
         .done()
 }
 
@@ -1004,6 +1145,10 @@ fn dive_bomb() -> &'static [(usize, f32)] {
         .route("LFO 1", "Filter 1 cutoff", -0.2)
         .set(p::VOLUME, 0.35)
         .mono(0.03)
+        .mac(1, "Drive", 0.45)
+        .mac(2, "Filter 1 cutoff", 0.3)
+        .mac(3, "Osc 1 position", 0.4)
+        .mac_via(4, "LFO 1", "Pitch", -0.5)
         .done()
 }
 
@@ -1028,6 +1173,10 @@ fn gated_chop() -> &'static [(usize, f32)] {
         .route("LFO 2", "Osc 1 position", 0.4)
         .set(p::VOLUME, 0.32)
         .mono(0.0)
+        .mac(1, "Filter 1 cutoff", 0.4)
+        .mac(2, "Drive", 0.5)
+        .mac(3, "LFO 2 rate", 0.25)
+        .mac(4, "Sub level", 0.8)
         .done()
 }
 
@@ -1047,6 +1196,9 @@ fn gated_chords() -> &'static [(usize, f32)] {
         .env(0, 0.005, 1.0, 1.0, 0.3)
         .gate(0, "x.xx x.x. xx.x x.xx")
         .set(p::VOLUME, 0.35)
+        .mac(1, "Osc 1 detune", 0.4)
+        .mac(2, "Osc 2 level", 1.0)
+        .mac_drive(3, 0.5)
         .done()
 }
 
@@ -1072,17 +1224,20 @@ fn plink() -> &'static [(usize, f32)] {
         .set(p::slot(0, p::S_BIPOLAR), 1.0)
         .route("Random", "Osc 1 position", 0.3)
         .set(p::VOLUME, 0.7)
+        .mac(1, "Filter 1 mix", 0.5)
+        .mac(2, "Filter 1 reso", 0.3)
+        .mac(3, "Osc 1 position", 0.4)
         .done()
 }
 
-/// The opposite of the riser: falls three octaves over two bars, FM-warped
-/// and filtering away. The breath before a drop.
+/// The opposite of the riser: falls three octaves over two bars, its wave
+/// bending and filtering away. The breath before a drop.
 fn downlifter() -> &'static [(usize, f32)] {
     B::new()
         .table(0, "Sweep")
         .set(p::osc(0, p::POS), 1.0)
         .unison(0, 7, 0.3, 1.0)
-        .set(p::osc(0, p::WARP_MODE), 6.0)
+        .set(p::osc(0, p::WARP_MODE), 1.0)
         .set(p::NOISE_ON, 1.0)
         .set(p::NOISE_COLOR, 0.3)
         .set(p::NOISE_LEVEL, 0.3)
@@ -1097,5 +1252,7 @@ fn downlifter() -> &'static [(usize, f32)] {
         .route("LFO 1", "Osc 1 position", -0.8)
         .route("LFO 1", "Noise level", -0.8)
         .set(p::VOLUME, 0.35)
+        .mac(1, "Osc 1 warp", 0.4)
+        .mac(2, "Noise level", 1.0)
         .done()
 }

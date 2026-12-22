@@ -193,6 +193,28 @@ pub(crate) struct Prep {
     vib: VibPrep,
 }
 
+impl Prep {
+    /// How many octaves the macros move shared LFO `l`'s speed: the routes to
+    /// its rate from a macro, through no via or another macro.
+    fn macro_lfo_octaves(&self, l: usize) -> f32 {
+        let mac = |k: usize| (src::MACRO..src::MACRO + 4).contains(&k).then(|| self.macros[k - src::MACRO]);
+        let mut sum = 0.0;
+        for sl in &self.slots[..self.n_slots] {
+            if sl.dest != dest::LFO_RATE + l {
+                continue;
+            }
+            let (Some(mut x), Some(via)) = (mac(sl.src), if sl.via == 0 { Some(1.0) } else { mac(sl.via) }) else {
+                continue;
+            };
+            if sl.bipolar {
+                x = 2.0 * x - 1.0;
+            }
+            sum += sl.amt * x * via;
+        }
+        4.0 * sum
+    }
+}
+
 /// The vibrato, ready to play: depth in semitones, rate, bloom time, drift.
 #[derive(Clone, Copy, Default)]
 struct VibPrep {
@@ -781,7 +803,8 @@ impl Voice {
                 self.semi = self.target;
             }
         }
-        let vib_depth = if q.vib.depth > 0.0 || self.vib.expr == 0.0 { q.vib.depth } else { EXPRESSION_VIBRATO };
+        let vib_base = if q.vib.depth > 0.0 || self.vib.expr == 0.0 { q.vib.depth } else { EXPRESSION_VIBRATO };
+        let vib_depth = (vib_base + m[dest::VIB_DEPTH]).max(0.0);
         let pitch = self.semi + self.tune + 24.0 * m[dest::PITCH] + vib_depth * self.vib.out;
 
         for o in 0..2 {
@@ -1448,16 +1471,21 @@ impl Chrysalis {
     }
 
     /// This block's LFO speeds; a synced free LFO locks to the song while it plays.
+    /// A shared LFO is one for every voice, so only the macros (one for every
+    /// voice too) change its speed; a synced one's in whole doublings, so it
+    /// stays on the beat.
     fn sync_lfos(&mut self) {
         let t = self.transport;
         let per_tick = CR as f32 / self.sr;
         for l in 0..4 {
             let lp = &self.q.lfo[l];
+            let octaves = self.q.macro_lfo_octaves(l);
+            let speed = if lp.beats > 0.0 { octaves.round() } else { octaves }.exp2();
             let hz = if lp.beats > 0.0 { t.tempo.max(1.0) as f32 / 60.0 / lp.beats } else { lp.hz };
-            self.lfo_inc[l] = hz * per_tick;
+            self.lfo_inc[l] = hz * speed * per_tick;
             if lp.beats > 0.0 && lp.mode == 0 && t.playing {
                 let cycle = 96.0 * lp.beats as f64;
-                self.set_lfo_phase(l, (t.position / cycle).fract() as f32);
+                self.set_lfo_phase(l, (t.position * speed as f64 / cycle).fract() as f32);
             }
         }
     }
